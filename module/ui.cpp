@@ -3,6 +3,9 @@
 #include <chrono>
 #include <algorithm>
 #include <cmath>
+#ifndef M_PI
+#define M_PI 3.14159265358979323846
+#endif
 #include <cstdarg>
 #include <cstdio>
 #include <ctime>
@@ -88,7 +91,7 @@ namespace {
 TetraUi::TetraUi(const std::string& n, Model& model, Decoder& decoder) : name(n), m(model), dec(decoder) {}
 
 void TetraUi::constellation(float size) {
-    dec.demod.copyScope(scope);
+    dec.demod.copyScope(scope, diffScope);
     ImDrawList* dl = ImGui::GetWindowDrawList();
     ImVec2 p = ImGui::GetCursorScreenPos();
     ImVec2 c(p.x + size / 2, p.y + size / 2);
@@ -96,9 +99,11 @@ void TetraUi::constellation(float size) {
     dl->AddLine(ImVec2(p.x, c.y), ImVec2(p.x + size, c.y), IM_COL32(60, 62, 68, 255));
     dl->AddLine(ImVec2(c.x, p.y), ImVec2(c.x, p.y + size), IM_COL32(60, 62, 68, 255));
     float r = size * 0.36f;
-    for (int q = 0; q < 4; q++) { // ideal differential phases +-45, +-135 degrees
-        float ix = (q & 1 ? -0.7071f : 0.7071f) * r, iy = (q & 2 ? -0.7071f : 0.7071f) * r;
-        dl->AddCircle(ImVec2(c.x + ix, c.y - iy), size * 0.06f, IM_COL32(110, 112, 120, 160), 16);
+    // Ideal points: 8 symbol phases (multiples of pi/4) or 4 differential phases (odd multiples of pi/4)
+    int npts = diffScope ? 4 : 8;
+    for (int q = 0; q < npts; q++) {
+        float ang = diffScope ? (float)(M_PI / 4 + q * M_PI / 2) : (float)(q * M_PI / 4);
+        dl->AddCircle(ImVec2(c.x + std::cos(ang) * r, c.y - std::sin(ang) * r), size * 0.05f, IM_COL32(110, 112, 120, 160), 16);
     }
     for (auto& s : scope) {
         float x = std::clamp(s.real(), -1.35f, 1.35f), y = std::clamp(s.imag(), -1.35f, 1.35f);
@@ -505,6 +510,7 @@ bool TetraUi::drawWindow() {
         ImGui::BeginGroup();
         constellation(cs);
         ImGui::TextColored(DIM, "MER %.1f dB  %+.0f Hz", dec.demod.merDb(), dec.demod.freqOffsetHz());
+        ImGui::Checkbox(("Differential##scope_" + name).c_str(), &diffScope);
         ImGui::EndGroup();
         if (!dmo) {
             ImGui::TextColored(DIM, "Audio from");

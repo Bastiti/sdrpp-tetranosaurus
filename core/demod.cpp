@@ -156,14 +156,24 @@ namespace tetra {
         out.push_back((soft_t)std::clamp(s1, -127.0f, 127.0f));
         out.push_back((soft_t)std::clamp(s2, -127.0f, 127.0f));
 
+        // Carrier phase for display: the 8th power strips the pi/4-DQPSK modulation (phases are multiples of pi/4)
+        float a = std::abs(y);
+        if (active) { ampAvg += 0.02f * (a - ampAvg); }
+        cf u = a > 1e-9f ? y / a : cf(1.0f);
+        cf u2 = u * u, u4 = u2 * u2;
+        if (active) { carrier8 += 0.02f * (u4 * u4 - carrier8); }
+        cf rot = std::polar(1.0f, -std::arg(carrier8) / 8.0f);
+
         std::lock_guard<std::mutex> lck(scopeMtx);
         scope[scopePos] = dn;
+        scopeSym[scopePos] = y * rot / std::max(ampAvg, 1e-6f);
         scopePos = (scopePos + 1) % SCOPE_LEN;
     }
 
-    void Demod::copyScope(std::vector<cf>& dst) {
+    void Demod::copyScope(std::vector<cf>& dst, bool differential) {
         std::lock_guard<std::mutex> lck(scopeMtx);
-        dst.assign(scope, scope + SCOPE_LEN);
+        const cf* src = differential ? scope : scopeSym;
+        dst.assign(src, src + SCOPE_LEN);
     }
 
 }

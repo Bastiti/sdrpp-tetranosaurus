@@ -33,7 +33,9 @@ namespace tetra {
         float freqOffsetHz() const { return freqHz.load(); }
         float merDb() const { return mer.load(); }
         float levelDb() const { return level.load(); }
-        void copyScope(std::vector<cf>& dst);
+        // Recent symbols for display. Default: the pi/4-DQPSK constellation (8 points, carrier phase removed);
+        // differential = y[k] * conj(y[k-1]) (4 points), which is what the bit decisions use.
+        void copyScope(std::vector<cf>& dst, bool differential = false);
 
     private:
         float rrc[41];
@@ -62,6 +64,9 @@ namespace tetra {
         std::atomic<float> freqHz{ 0 }, mer{ 0 }, level{ -100 };
         std::mutex scopeMtx;
         cf scope[SCOPE_LEN];
+        cf scopeSym[SCOPE_LEN];
+        cf carrier8 = 0.0f;
+        float ampAvg = 1.0f;
         int scopePos = 0;
 
         cf interp(double t) const;

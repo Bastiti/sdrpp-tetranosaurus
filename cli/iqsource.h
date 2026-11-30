@@ -22,10 +22,16 @@ public:
         decim = (int)std::lround(rate / outRate);
         if (std::fabs(rate / decim - outRate) > 1) { fprintf(stderr, "input rate must be an integer multiple of %.0f\n", outRate); return false; }
         step = -2.0 * M_PI * offsetHz / rate;
-        // windowed-sinc low-pass, cutoff 14 kHz
-        int n = decim * 16 + 1;
+        // Channel filter: windowed sinc, flat to +-12.5 kHz. Skipped when no decimation is needed
+        // (the demodulator's RRC filter does the rest).
+        if (decim == 1) {
+            taps.assign(1, 1.0f);
+            buf.assign(1, 0.0f);
+            return true;
+        }
+        int n = decim * 64 + 1;
         taps.resize(n);
-        double fc = 14000.0 / rate, sum = 0;
+        double fc = 16500.0 / rate, sum = 0;
         for (int i = 0; i < n; i++) {
             double m = i - (n - 1) / 2.0;
             double s = m == 0 ? 2 * fc : std::sin(2 * M_PI * fc * m) / (M_PI * m);

@@ -14,6 +14,7 @@ public:
     bool dmo = false;
     int audioMode = 0;
     bool showWindow = true;
+    bool diffScope = false;
 
 private:
     std::string name;
