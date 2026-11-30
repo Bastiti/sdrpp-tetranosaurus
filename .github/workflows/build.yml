@@ -1,0 +1,53 @@
+name: build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  tests:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unit and end-to-end tests (signals from libtetra's generators)
+        run: tests/run_tests.sh
+
+  linux-module:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: SDR++ core dependencies
+        run: sudo apt-get update && sudo apt-get install -y build-essential cmake libfftw3-dev libglfw3-dev libvolk-dev libzstd-dev libgl1-mesa-dev
+      - name: Build tetra_monitor in an SDR++ nightly tree
+        run: |
+          git clone --depth 1 --branch nightly https://github.com/AlexandreRouma/SDRPlusPlus sdrpp
+          mkdir -p sdrpp/decoder_modules/tetra_monitor
+          cp -r core module CMakeLists.txt sdrpp/decoder_modules/tetra_monitor/
+          echo 'add_subdirectory("decoder_modules/tetra_monitor")' >> sdrpp/CMakeLists.txt
+          OPTS=$(grep -oE 'option\(OPT_BUILD_[A-Z0-9_]+' sdrpp/CMakeLists.txt | sed 's/option(/-D/; s/$/=OFF/' | sort -u)
+          cmake -S sdrpp -B sdrpp/build -DCMAKE_BUILD_TYPE=Release $OPTS
+          cmake --build sdrpp/build --target tetra_monitor -j"$(nproc)"
+          echo "SDRPP_COMMIT=$(git -C sdrpp rev-parse --short HEAD)" >> "$GITHUB_ENV"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tetra_monitor-linux-x64-sdrpp-${{ env.SDRPP_COMMIT }}
+          path: sdrpp/build/decoder_modules/tetra_monitor/tetra_monitor.so
+
+  windows-module:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build with windows/build.ps1
+        shell: pwsh
+        run: |
+          $env:VCPKG_ROOT = $env:VCPKG_INSTALLATION_ROOT
+          ./windows/build.ps1 -WorkDir "$env:RUNNER_TEMP\tm" -OutDir "$env:GITHUB_WORKSPACE\dist"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tetra_monitor-windows-x64
+          path: dist/sdrpp_windows_x64/modules/tetra_monitor.dll
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sdrpp-with-tetra_monitor-windows-x64
+          path: dist/sdrpp_windows_x64

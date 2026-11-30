@@ -1,0 +1,155 @@
+<#
+.SYNOPSIS
+    Builds the TETRA Monitor module for SDR++ on Windows 10/11 and packages it with a matching SDR++.
+
+.DESCRIPTION
+    1. Checks for Git, CMake and the Visual Studio C++ build tools (prints the winget command if one is missing).
+    2. Installs the libraries SDR++'s core is built against, the same way SDR++'s own CI does:
+       PothosSDR (VOLK) and vcpkg's fftw3, glfw3 and zstd.
+    3. Clones SDR++ at the 'nightly' tag and builds tetra_monitor inside that tree, like a built-in module.
+    4. Downloads the SDR++ nightly for Windows (same commit) and drops tetra_monitor.dll into its modules folder.
+
+    Run from a normal PowerShell prompt:  powershell -ExecutionPolicy Bypass -File windows\build.ps1
+    The only step that asks for administrator rights is the one-time PothosSDR install.
+
+.PARAMETER WorkDir
+    Where dependencies and build files go. Default: %LOCALAPPDATA%\tetra-monitor-build
+
+.PARAMETER OutDir
+    Where the ready-to-run SDR++ folder is written. Default: <repo>\dist
+
+.PARAMETER SdrppDir
+    Copy the DLL into this existing SDR++ folder instead of downloading the nightly. It must be the current nightly build.
+#>
+param(
+    [string]$WorkDir = (Join-Path $env:LOCALAPPDATA 'tetra-monitor-build'),
+    [string]$OutDir = '',
+    [string]$SdrppDir = ''
+)
+
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'   # Invoke-WebRequest is very slow with the progress bar
+$Repo = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+if (-not $OutDir) { $OutDir = Join-Path $Repo 'dist' }
+$SdrppGit = 'https://github.com/AlexandreRouma/SDRPlusPlus'
+$NightlyZip = "$SdrppGit/releases/download/nightly/sdrpp_windows_x64.zip"
+$PothosUrl = 'https://downloads.myriadrf.org/builds/PothosSDR/PothosSDR-2020.01.26-vc14-x64.exe'
+$PothosDir = 'C:\Program Files\PothosSDR'   # path hard-coded in SDR++'s core/CMakeLists.txt
+
+function Step($msg) { Write-Host "`n==> $msg" -ForegroundColor Cyan }
+function Run($exe, [string[]]$argList) {
+    & $exe @argList
+    if ($LASTEXITCODE -ne 0) { throw "$exe failed with exit code $LASTEXITCODE" }
+}
+function Require($cmd, $wingetId) {
+    if (-not (Get-Command $cmd -ErrorAction SilentlyContinue)) {
+        Write-Host "Missing '$cmd'. Install it with:" -ForegroundColor Yellow
+        Write-Host "    winget install --id $wingetId -e"
+        Write-Host 'then open a new PowerShell window and run this script again.'
+        exit 1
+    }
+}
+
+# ---- 1. Tools ----
+Step 'Checking build tools'
+Require git 'Git.Git'
+Require cmake 'Kitware.CMake'
+$vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+$vs = $null
+if (Test-Path $vswhere) {
+    $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+}
+if (-not $vs) {
+    Write-Host 'Missing the Visual Studio C++ build tools. Install them with:' -ForegroundColor Yellow
+    Write-Host '    winget install --id Microsoft.VisualStudio.2022.BuildTools -e --override "--quiet --wait --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"'
+    exit 1
+}
+Write-Host "Visual Studio: $vs"
+New-Item -ItemType Directory -Force -Path $WorkDir | Out-Null
+
+# ---- 2. Libraries used by the SDR++ core ----
+Step 'PothosSDR (VOLK)'
+if (-not (Test-Path (Join-Path $PothosDir 'include\volk\volk.h'))) {
+    $exe = Join-Path $WorkDir 'PothosSDR-installer.exe'
+    if (-not (Test-Path $exe)) { Invoke-WebRequest -Uri $PothosUrl -OutFile $exe }
+    $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(
+        [Security.Principal.WindowsBuiltInRole]::Administrator)
+    if ($isAdmin) {
+        $p = Start-Process -FilePath $exe -ArgumentList '/S' -Wait -PassThru
+    }
+    else {
+        Write-Host 'Installing PothosSDR silently (Windows will ask for administrator rights once)...'
+        $p = Start-Process -FilePath $exe -ArgumentList '/S' -Verb RunAs -Wait -PassThru
+    }
+    if ($p.ExitCode -ne 0 -or -not (Test-Path (Join-Path $PothosDir 'include\volk\volk.h'))) {
+        throw "PothosSDR install failed; install $PothosUrl manually into $PothosDir"
+    }
+}
+else { Write-Host 'already installed' }
+
+Step 'vcpkg: fftw3, glfw3, zstd'
+$vcpkg = $env:VCPKG_ROOT
+if (-not $vcpkg -or -not (Test-Path (Join-Path $vcpkg 'vcpkg.exe'))) {
+    $vcpkg = Join-Path $WorkDir 'vcpkg'
+    if (-not (Test-Path (Join-Path $vcpkg 'vcpkg.exe'))) {
+        if (-not (Test-Path $vcpkg)) { Run git @('clone', '--depth', '1', 'https://github.com/microsoft/vcpkg', $vcpkg) }
+        Run (Join-Path $vcpkg 'bootstrap-vcpkg.bat') @('-disableMetrics')
+    }
+}
+Run (Join-Path $vcpkg 'vcpkg.exe') @('install', 'fftw3:x64-windows', 'glfw3:x64-windows', 'zstd:x64-windows')
+
+# ---- 3. SDR++ source at the nightly tag, with tetra_monitor added as an in-tree module ----
+Step 'SDR++ source (nightly tag)'
+$src = Join-Path $WorkDir 'SDRPlusPlus'
+if (Test-Path $src) { Remove-Item -Recurse -Force $src }
+Run git @('clone', '--depth', '1', '--branch', 'nightly', $SdrppGit, $src)
+$commit = (& git -C $src rev-parse --short HEAD).Trim()
+Write-Host "SDR++ commit $commit"
+
+$mod = Join-Path $src 'decoder_modules\tetra_monitor'
+New-Item -ItemType Directory -Force -Path $mod | Out-Null
+Copy-Item -Recurse -Force (Join-Path $Repo 'core') $mod
+Copy-Item -Recurse -Force (Join-Path $Repo 'module') $mod
+Copy-Item -Force (Join-Path $Repo 'CMakeLists.txt') $mod
+Add-Content -Path (Join-Path $src 'CMakeLists.txt') -Value "`nadd_subdirectory(`"decoder_modules/tetra_monitor`")"
+
+# Only the core and our module are needed: switch every optional SDR++ module off so no
+# hardware SDK has to be installed.
+$opts = Select-String -Path (Join-Path $src 'CMakeLists.txt') -Pattern 'option\((OPT_BUILD_\w+)' -AllMatches |
+    ForEach-Object { $_.Matches } | ForEach-Object { "-D$($_.Groups[1].Value)=OFF" } | Sort-Object -Unique
+
+Step 'Configure'
+$build = Join-Path $WorkDir 'build'
+if (Test-Path $build) { Remove-Item -Recurse -Force $build }
+Run cmake (@('-S', $src, '-B', $build, '-A', 'x64', "-DCMAKE_TOOLCHAIN_FILE=$vcpkg\scripts\buildsystems\vcpkg.cmake") + $opts)
+
+Step 'Build tetra_monitor'
+Run cmake @('--build', $build, '--config', 'Release', '--target', 'tetra_monitor', '--parallel')
+$dll = Get-ChildItem -Path $build -Recurse -Filter 'tetra_monitor.dll' | Select-Object -First 1
+if (-not $dll) { throw 'tetra_monitor.dll was not produced' }
+Write-Host "Built $($dll.FullName)"
+
+# ---- 4. Package with a matching SDR++ ----
+if ($SdrppDir) {
+    Step "Installing into $SdrppDir"
+    Copy-Item -Force $dll.FullName (Join-Path $SdrppDir 'modules')
+    $target = $SdrppDir
+}
+else {
+    Step 'SDR++ nightly for Windows'
+    $zip = Join-Path $WorkDir 'sdrpp_windows_x64.zip'
+    Invoke-WebRequest -Uri $NightlyZip -OutFile $zip
+    $target = Join-Path $OutDir 'sdrpp_windows_x64'
+    if (Test-Path $target) { Remove-Item -Recurse -Force $target }
+    New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
+    Expand-Archive -Path $zip -DestinationPath $OutDir -Force
+    if (-not (Test-Path (Join-Path $target 'modules'))) {
+        # Archive layout changed: find the folder that holds sdrpp.exe
+        $exe = Get-ChildItem -Path $OutDir -Recurse -Filter 'sdrpp.exe' | Select-Object -First 1
+        $target = $exe.DirectoryName
+    }
+    Copy-Item -Force $dll.FullName (Join-Path $target 'modules')
+}
+
+Write-Host "`nDone. SDR++ with TETRA Monitor: $target" -ForegroundColor Green
+Write-Host 'Start sdrpp.exe, open Module Manager, pick "tetra_monitor", give it a name (e.g. TETRA) and press "+".'
