@@ -24,9 +24,9 @@ jobs:
           git clone --depth 1 --branch nightly https://github.com/AlexandreRouma/SDRPlusPlus sdrpp
           mkdir -p sdrpp/decoder_modules/tetra_monitor
           cp -r core module CMakeLists.txt sdrpp/decoder_modules/tetra_monitor/
-          echo 'add_subdirectory("decoder_modules/tetra_monitor")' >> sdrpp/CMakeLists.txt
+          printf '\nadd_subdirectory("decoder_modules/tetra_monitor")\n' >> sdrpp/CMakeLists.txt
           OPTS=$(grep -oE 'option\(OPT_BUILD_[A-Z0-9_]+' sdrpp/CMakeLists.txt | sed 's/option(/-D/; s/$/=OFF/' | sort -u)
-          cmake -S sdrpp -B sdrpp/build -DCMAKE_BUILD_TYPE=Release $OPTS
+          cmake -S sdrpp -B sdrpp/build -DCMAKE_BUILD_TYPE=Release -DCMAKE_POLICY_VERSION_MINIMUM=3.5 $OPTS
           cmake --build sdrpp/build --target tetra_monitor -j"$(nproc)"
           echo "SDRPP_COMMIT=$(git -C sdrpp rev-parse --short HEAD)" >> "$GITHUB_ENV"
       - uses: actions/upload-artifact@v4

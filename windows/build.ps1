@@ -121,7 +121,9 @@ $opts = Select-String -Path (Join-Path $src 'CMakeLists.txt') -Pattern 'option\(
 Step 'Configure'
 $build = Join-Path $WorkDir 'build'
 if (Test-Path $build) { Remove-Item -Recurse -Force $build }
-Run cmake (@('-S', $src, '-B', $build, '-A', 'x64', "-DCMAKE_TOOLCHAIN_FILE=$vcpkg\scripts\buildsystems\vcpkg.cmake") + $opts)
+# CMAKE_POLICY_VERSION_MINIMUM: SDR++'s bundled libcorrect asks for a CMake version that CMake 4 no longer accepts
+Run cmake (@('-S', $src, '-B', $build, '-A', 'x64', "-DCMAKE_TOOLCHAIN_FILE=$vcpkg\scripts\buildsystems\vcpkg.cmake",
+             '-DCMAKE_POLICY_VERSION_MINIMUM=3.5') + $opts)
 
 Step 'Build tetra_monitor'
 Run cmake @('--build', $build, '--config', 'Release', '--target', 'tetra_monitor', '--parallel')
