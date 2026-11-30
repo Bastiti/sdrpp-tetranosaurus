@@ -122,6 +122,9 @@ namespace tetra {
             Burst best = LOST;
             double bestScore = 1e9;
             int bestDelta = 0;
+            // DMO normal bursts only occur in slot 1 (EN 300 396-2 table 21); elsewhere only sync bursts
+            int nextTn = justSynced ? time.tn : time.tn % 4 + 1;
+            bool normalAllowed = !dmo || nextTn == 1;
             for (int d : DELTAS) {
                 if ((std::ptrdiff_t)rd + d < 0) { continue; }
                 const soft_t* p = &bits[rd + d];
@@ -130,8 +133,8 @@ namespace tetra {
                 int en = hamming(SEQ_N, p + np, 22);
                 int ep = hamming(SEQ_P, p + np, 22);
                 if (ey <= 5 && ey / 38.0 < bestScore) { best = SB; bestScore = ey / 38.0; bestDelta = d; }
-                if (en <= 3 && en / 22.0 < bestScore) { best = NDB1; bestScore = en / 22.0; bestDelta = d; }
-                if (ep <= 3 && ep / 22.0 < bestScore) { best = NDB2; bestScore = ep / 22.0; bestDelta = d; }
+                if (normalAllowed && en <= 3 && en / 22.0 < bestScore) { best = NDB1; bestScore = en / 22.0; bestDelta = d; }
+                if (normalAllowed && ep <= 3 && ep / 22.0 < bestScore) { best = NDB2; bestScore = ep / 22.0; bestDelta = d; }
             }
             if (best != LOST) {
                 rd += bestDelta;
