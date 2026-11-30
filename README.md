@@ -8,8 +8,8 @@ An SDR++ module that decodes TETRA: the trunked downlink (TMO) and Direct Mode (
 - Monitor window: live timeslot ribbon, constellation, cell, calls, SDS, log with filters, signal statistics
 - Audio from any timeslot: Auto, TS1 to TS4, or off
 
-**Status:** the ACELP speech decoder is still being written, so the audio output is silent for now. Everything up to the
-274 speech bits per slot is decoded and verified.
+Speech is decoded by an in-house implementation of the TETRA ACELP codec (EN 300 395-2), bit-exact with the ETSI
+reference decoder, including bad-frame concealment.
 
 No third-party libraries: the module only uses what SDR++ itself links.
 
@@ -54,7 +54,9 @@ tests/run_tests.sh
 
 Runs the channel coding unit tests, then end-to-end tests on TMO and DMO signals synthesised by
 [libtetra](https://github.com/sp5wwp/libtetra)'s generators (fetched and built by the script; test only,
-nothing from it is linked into the module). Decoded speech frames and DMO traffic are checked bit for bit.
+nothing from it is linked into the module), and checks the ACELP decoder bit for bit against the ETSI reference codec,
+which the script downloads and builds as a test oracle only. Decoded speech frames, audio and DMO traffic are all checked
+bit for bit.
 
 `build/tetra_cli` decodes IQ recordings offline:
 
@@ -63,6 +65,8 @@ build/tetra_cli [--dmo] [--audio N] <file> <cu8|cs16|cf32> <sample_rate> <offset
 ```
 
 ## Credits
+
+The ACELP codebook tables in `core/acelp_tables.h` are data from the ETSI EN 300 395-2 reference implementation.
 
 Channel coding (scrambling, interleaving, puncturing, CRC, Reed-Muller and speech bit-ordering tables) is a C++ port of
 [FlowStation](https://github.com/razvanzeces/flowstation) (Apache-2.0).

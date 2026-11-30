@@ -4,6 +4,8 @@
 //   --speech-out writes every decoded TCH/S frame in ETSI serial format (BFI + 137 bits as int16, per 30 ms frame)
 #include "../core/decoder.h"
 #include "iqsource.h"
+#include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <string>
@@ -20,7 +22,7 @@ static void writeWav(const char* path, const std::vector<float>& pcm) {
     fwrite("RIFF", 1, 4, f); w32(36 + bytes); fwrite("WAVEfmt ", 1, 8, f);
     w32(16); w16(1); w16(1); w32(rate); w32(rate * 2); w16(2); w16(16);
     fwrite("data", 1, 4, f); w32(bytes);
-    for (float s : pcm) { w16((uint16_t)(int16_t)std::max(-32767.0f, std::min(32767.0f, s * 32767.0f))); }
+    for (float s : pcm) { w16((uint16_t)(int16_t)std::lround(std::max(-32768.0f, std::min(32767.0f, s * 32768.0f)))); }
     fclose(f);
 }
 

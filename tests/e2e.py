@@ -3,10 +3,14 @@
 
 TMO: tetra_tmo_gen builds a cell with clear speech on one timeslot from a speech file we write,
      so the decoded speech frames must come back bit-exact and in order.
+ACELP: speech-like audio is encoded with the ETSI reference encoder; the in-house decoder must match the
+       reference decoder bit for bit, on clean speech, on random/bad frames, and after the whole RF chain.
 DMO: tetra_gen plays libtetra's reference scenario (group call, stolen slot, TX ceased,
      reservation, status SDS, fragmented SDS-TL text) with a frequency offset and noise.
 """
 import argparse
+import filecmp
+import math
 import os
 import random
 import re
@@ -127,11 +131,91 @@ def dmo_case(s, a, name, snr, offset, strict=True):
     s.check(exact >= need, f'traffic slots bit-exact: {exact} (generator sent {expected_traffic})')
 
 
+def synth_speech(path, seconds=8):
+    """Speech-like test audio: pulse train through moving formants, with silence, noise and an overloaded part."""
+    rnd = random.Random(5)
+    fs, out, phase = 8000, [], 0.0
+    state = [[0.0, 0.0] for _ in range(3)]
+    vowels = [(730, 1090, 2440), (270, 2290, 3010), (300, 870, 2240), (530, 1840, 2480), (640, 1190, 2390)]
+    for seg in range(seconds * 4):
+        kind = seg % 8
+        amp = [0.0, 1.0, 0.6, 1.0, 0.05, 1.0, 3.0, 1.0][kind]
+        formants = vowels[seg % 5]
+        f0 = 90 + 60 * math.sin(seg) + (80 if seg % 3 == 0 else 0)
+        n = fs // 4
+        for i in range(n):
+            phase += f0 * (1 + 0.1 * math.sin(2 * math.pi * i / n)) / fs
+            if kind == 4:
+                x = rnd.gauss(0, 1)
+            else:
+                x = 1.0 if phase >= 1 else 0.0
+                if phase >= 1:
+                    phase -= 1
+            y = x
+            for k, (f, bw) in enumerate(zip(formants, (80, 120, 160))):
+                r = math.exp(-math.pi * bw / fs)
+                v = y + 2 * r * math.cos(2 * math.pi * f / fs) * state[k][0] - r * r * state[k][1]
+                state[k][1], state[k][0] = state[k][0], v
+                y = v
+            out.append(max(-32768, min(32767, int(y * amp * 900))))
+    with open(path, 'wb') as f:
+        f.write(struct.pack(f'<{len(out)}h', *out))
+
+
+def acelp_cases(s, a):
+    print('ACELP: in-house decoder against the ETSI reference')
+    w = a.work
+    speech, ser = os.path.join(w, 'speech.raw'), os.path.join(w, 'speech.ser')
+    synth_speech(speech)
+    run([os.path.join(a.etsi, 'scoder'), speech, ser, os.path.join(w, 'speech.syn')])
+
+    def compare(ser_in, label):
+        ref, mine = os.path.join(w, 'ref.pcm'), os.path.join(w, 'mine.pcm')
+        run([os.path.join(a.etsi, 'sdecoder'), ser_in, ref])
+        run([a.acelp, ser_in, mine])
+        same = os.path.getsize(ref) == os.path.getsize(mine) and os.path.getsize(ref) > 0 and filecmp.cmp(ref, mine, shallow=False)
+        s.check(same, f'{label}: bit-exact with the reference decoder ({os.path.getsize(ref) // 480} frames)')
+
+    compare(ser, 'encoded speech')
+
+    rnd = random.Random(11)
+    frames = [open(ser, 'rb').read()[i:i + 276] for i in range(0, os.path.getsize(ser), 276)]
+    stress = []
+    for _ in range(2000):
+        r = rnd.random()
+        if r < 0.5:
+            bits = [rnd.getrandbits(1) for _ in range(137)]
+            stress.append(struct.pack('<h', 1 if rnd.random() < 0.15 else 0) + struct.pack('<137h', *bits))
+        elif r < 0.8:
+            f = bytearray(rnd.choice(frames))
+            if rnd.random() < 0.2:
+                f[0:2] = struct.pack('<h', 1)
+            stress.append(bytes(f))
+        elif r < 0.9:
+            stress += [struct.pack('<h', 1) + struct.pack('<137h', *([0] * 137))] * rnd.randint(2, 8)
+        else:
+            stress.append(struct.pack('<h', 0) + struct.pack('<137h', *([rnd.getrandbits(1)] * 137)))
+    stress_ser = os.path.join(w, 'stress.ser')
+    open(stress_ser, 'wb').write(b''.join(stress))
+    compare(stress_ser, 'random and bad frames')
+
+    # Whole chain: speech over a synthetic TMO carrier, decoded to audio by tetra_cli
+    iq, rx_ser, wav = os.path.join(w, 'speech_rf.cs16'), os.path.join(w, 'rx.ser'), os.path.join(w, 'rx.wav')
+    run([os.path.join(a.gen, 'tetra_tmo_gen'), '-n', '10', '-t', '2', '-r', '288000', '-s', ser, iq])
+    run([a.cli, '--quiet', '--speech-out', rx_ser, iq, 'cs16', '288000', '700', wav])
+    ref = os.path.join(w, 'rx_ref.pcm')
+    run([os.path.join(a.etsi, 'sdecoder'), rx_ser, ref])
+    mine = open(wav, 'rb').read()[44:]
+    s.check(len(mine) > 0 and mine == open(ref, 'rb').read(), f'RF to audio: bit-exact ({len(mine) // 2 / 8000:.1f} s of speech)')
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--gen', required=True, help='directory holding tetra_gen and tetra_tmo_gen')
     ap.add_argument('--cli', required=True)
     ap.add_argument('--work', required=True)
+    ap.add_argument('--acelp', help='acelp_decode test binary')
+    ap.add_argument('--etsi', help='directory with the ETSI reference scoder and sdecoder')
     a = ap.parse_args()
     os.makedirs(a.work, exist_ok=True)
 
@@ -142,6 +226,10 @@ def main():
     dmo_case(s, a, 'dmo_clean', 30, 0)
     dmo_case(s, a, 'dmo_offset', 25, 1500)
     dmo_case(s, a, 'dmo_weak', 14, -2000, strict=False)
+    if a.etsi and a.acelp:
+        acelp_cases(s, a)
+    else:
+        print('ACELP: SKIPPED (ETSI reference codec not available)')
 
     print(f'\n{s.passed} passed, {s.failed} failed')
     sys.exit(1 if s.failed else 0)
