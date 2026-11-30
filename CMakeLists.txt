@@ -13,7 +13,8 @@ include(${SDRPP_MODULE_CMAKE})
 target_include_directories(tetra_monitor PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/core/")
 
 if (MSVC)
-    target_compile_definitions(tetra_monitor PRIVATE NOMINMAX _USE_MATH_DEFINES _CRT_SECURE_NO_WARNINGS)
+    # _DISABLE_CONSTEXPR_MUTEX_CONSTRUCTOR: VS 2022 17.10+ builds crash on std::mutex when an older msvcp140.dll is loaded
+    target_compile_definitions(tetra_monitor PRIVATE NOMINMAX _USE_MATH_DEFINES _CRT_SECURE_NO_WARNINGS _DISABLE_CONSTEXPR_MUTEX_CONSTRUCTOR)
 else ()
     # Bind our own symbols internally so other modules cannot interpose them
     target_link_options(tetra_monitor PRIVATE -Wl,-Bsymbolic)
