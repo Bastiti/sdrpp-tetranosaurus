@@ -38,10 +38,20 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      # Keep vcpkg's compiled packages and the PothosSDR installer between runs
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ${{ runner.temp }}/vcpkg-bin
+            ${{ runner.temp }}/tm/PothosSDR-installer.exe
+          key: windows-deps-${{ hashFiles('windows/build.ps1') }}
+          restore-keys: windows-deps-
       - name: Build with windows/build.ps1
         shell: pwsh
         run: |
           $env:VCPKG_ROOT = $env:VCPKG_INSTALLATION_ROOT
+          $env:VCPKG_DEFAULT_BINARY_CACHE = "$env:RUNNER_TEMP\vcpkg-bin"
+          New-Item -ItemType Directory -Force -Path $env:VCPKG_DEFAULT_BINARY_CACHE | Out-Null
           ./windows/build.ps1 -WorkDir "$env:RUNNER_TEMP\tm" -OutDir "$env:GITHUB_WORKSPACE\dist"
       - uses: actions/upload-artifact@v4
         with:
