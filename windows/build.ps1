@@ -6,7 +6,8 @@
     1. Checks for Git, CMake and the Visual Studio C++ build tools (prints the winget command if one is missing).
     2. Installs the libraries SDR++'s core is built against, the same way SDR++'s own CI does:
        PothosSDR (VOLK) and vcpkg's fftw3, glfw3 and zstd.
-    3. Clones SDR++ at the 'nightly' tag and builds tetra_monitor inside that tree, like a built-in module.
+    3. Clones SDR++ at the exact commit the current nightly was built from and builds tetra_monitor inside
+       that tree, like a built-in module.
     4. Downloads the SDR++ nightly for Windows (same commit) and drops tetra_monitor.dll into its modules folder.
 
     Run from a normal PowerShell prompt:  powershell -ExecutionPolicy Bypass -File windows\build.ps1
@@ -19,7 +20,8 @@
     Where the ready-to-run SDR++ folder is written. Default: <repo>\dist
 
 .PARAMETER SdrppDir
-    Copy the DLL into this existing SDR++ folder instead of downloading the nightly. It must be the current nightly build.
+    Copy the DLL into this existing SDR++ folder instead of downloading the nightly. It must be the CURRENT nightly
+    build: a DLL built for one SDR++ version crashes any other version (SDR++ has no plugin ABI check).
 #>
 param(
     [string]$WorkDir = (Join-Path $env:LOCALAPPDATA 'tetra-monitor-build'),
@@ -98,13 +100,29 @@ if (-not $vcpkg -or -not (Test-Path (Join-Path $vcpkg 'vcpkg.exe'))) {
 }
 Run (Join-Path $vcpkg 'vcpkg.exe') @('install', 'fftw3:x64-windows', 'glfw3:x64-windows', 'zstd:x64-windows')
 
-# ---- 3. SDR++ source at the nightly tag, with tetra_monitor added as an in-tree module ----
-Step 'SDR++ source (nightly tag)'
+# ---- 3. SDR++ source at the exact commit the nightly ZIP was built from ----
+# The 'nightly' git tag is stale; the ZIP is rebuilt from master. Plugins must be compiled against
+# the same source as the sdrpp_core.dll they are loaded into, otherwise SDR++ crashes when the
+# module is created. The ZIP comes from SDR++'s newest successful CI run that started before the
+# ZIP was uploaded.
+Step 'Finding the SDR++ commit of the current nightly build'
+$api = 'https://api.github.com/repos/AlexandreRouma/SDRPlusPlus'
+$hdr = @{ 'User-Agent' = 'tetra-monitor-build' }
+if ($env:GITHUB_TOKEN) { $hdr['Authorization'] = "Bearer $env:GITHUB_TOKEN" }
+$asset = (Invoke-RestMethod "$api/releases/tags/nightly" -Headers $hdr).assets | Where-Object { $_.name -eq 'sdrpp_windows_x64.zip' }
+$assetTime = [datetime]$asset.updated_at
+$runs = (Invoke-RestMethod "$api/actions/workflows/build_all.yml/runs?branch=master&status=success&per_page=50" -Headers $hdr).workflow_runs
+$run = $runs | Where-Object { [datetime]$_.created_at -le $assetTime } | Sort-Object { [datetime]$_.created_at } -Descending | Select-Object -First 1
+if (-not $run) { throw 'Could not find the SDR++ commit of the nightly build' }
+$sha = $run.head_sha
+Write-Host "Nightly ZIP uploaded $($asset.updated_at), built from commit $sha"
+
 $src = Join-Path $WorkDir 'SDRPlusPlus'
 if (Test-Path $src) { Remove-Item -Recurse -Force $src }
-Run git @('clone', '--depth', '1', '--branch', 'nightly', $SdrppGit, $src)
-$commit = (& git -C $src rev-parse --short HEAD).Trim()
-Write-Host "SDR++ commit $commit"
+Run git @('init', '-q', $src)
+Run git @('-C', $src, 'fetch', '-q', '--depth', '1', $SdrppGit, $sha)
+Run git @('-C', $src, 'checkout', '-q', 'FETCH_HEAD')
+$commit = $sha.Substring(0, 7)
 
 $mod = Join-Path $src 'decoder_modules\tetra_monitor'
 New-Item -ItemType Directory -Force -Path $mod | Out-Null
@@ -155,5 +173,6 @@ else {
     Copy-Item -Force $dll.FullName (Join-Path $target 'modules')
 }
 
-Write-Host "`nDone. SDR++ with TETRA Monitor: $target" -ForegroundColor Green
+Set-Content -Path (Join-Path $target 'tetra_monitor_build.txt') -Value "tetra_monitor.dll built against SDR++ commit $sha. Only use it with this SDR++."
+Write-Host "`nDone. SDR++ with TETRA Monitor: $target (SDR++ commit $commit)" -ForegroundColor Green
 Write-Host 'Start sdrpp.exe, open Module Manager, pick "tetra_monitor", give it a name (e.g. TETRA) and press "+".'

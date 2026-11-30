@@ -31,7 +31,10 @@ powershell -ExecutionPolicy Bypass -File windows\build.ps1
 
 The script checks for Git, CMake and the Visual Studio C++ build tools (and prints the `winget` command for anything missing), installs the same libraries SDR++'s own Windows build uses (PothosSDR for VOLK, vcpkg for fftw3, glfw3 and zstd), builds the module against the SDR++ nightly source, and writes a ready-to-run SDR++ nightly with the module in `dist\sdrpp_windows_x64`. Use `-SdrppDir <folder>` to copy the DLL into an existing SDR++ nightly instead.
 
-The module must be built against the same SDR++ version it is loaded into; the script takes care of that by using the nightly for both.
+**The DLL only works in the exact SDR++ build it was compiled against.** SDR++ has no plugin compatibility check, so a
+DLL built for one version crashes another one as soon as the module is added. The script builds against the exact
+commit the current SDR++ nightly was made from (`tetra_monitor_build.txt` in the output folder names it); use the
+`sdrpp.exe` from that folder, not an older SDR++ install such as v1.1.0.
 
 Without a local toolchain: every push builds the Windows DLL on GitHub Actions (`windows-module` job); download it from the run's artifacts.
 
