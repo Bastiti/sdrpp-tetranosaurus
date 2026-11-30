@@ -122,8 +122,10 @@ Step 'Configure'
 $build = Join-Path $WorkDir 'build'
 if (Test-Path $build) { Remove-Item -Recurse -Force $build }
 # CMAKE_POLICY_VERSION_MINIMUM: SDR++'s bundled libcorrect asks for a CMake version that CMake 4 no longer accepts
+# Disable constexpr std::mutex construction to support the older msvcp140.dll used by some SDR++ builds.
 Run cmake (@('-S', $src, '-B', $build, '-A', 'x64', "-DCMAKE_TOOLCHAIN_FILE=$vcpkg\scripts\buildsystems\vcpkg.cmake",
-             '-DCMAKE_POLICY_VERSION_MINIMUM=3.5') + $opts)
+             '-DCMAKE_POLICY_VERSION_MINIMUM=3.5',
+             '-DCMAKE_CXX_FLAGS=/D_DISABLE_CONSTEXPR_MUTEX_CONSTRUCTOR') + $opts)
 
 Step 'Build tetra_monitor'
 Run cmake @('--build', $build, '--config', 'Release', '--target', 'tetra_monitor', '--parallel')
