@@ -1,4 +1,4 @@
-// TETRA Monitor: SDR++ module wrapping the in-house TETRA decoder core.
+// Tetranosaurus: TETRA TMO/DMO decoder module for SDR++, wrapping the in-house decoder core.
 #include <imgui.h>
 #include <config.h>
 #include <core.h>
@@ -13,8 +13,8 @@
 #include "ui.h"
 
 SDRPP_MOD_INFO{
-    /* Name:            */ "tetra_monitor",
-    /* Description:     */ "TETRA TMO/DMO decoder and network monitor",
+    /* Name:            */ "tetranosaurus",
+    /* Description:     */ "TETRA TMO/DMO decoder and network monitor (Tetranosaurus)",
     /* Author:          */ "on4bcy",
     /* Version:         */ 0, 1, 0,
     /* Max instances    */ -1
@@ -47,9 +47,9 @@ private:
     std::vector<float> audio;
 };
 
-class TetraMonitorModule : public ModuleManager::Instance {
+class TetranosaurusModule : public ModuleManager::Instance {
 public:
-    TetraMonitorModule(std::string name) : name(name), decoder(model), block(&decoder), ui(name, model, decoder) {
+    TetranosaurusModule(std::string name) : name(name), decoder(model), block(&decoder), ui(name, model, decoder) {
         config.acquire();
         if (!config.conf.contains(name)) {
             config.conf[name]["dmo"] = false;
@@ -85,7 +85,7 @@ public:
         gui::menu.registerEntry(name, menuHandler, this, this);
     }
 
-    ~TetraMonitorModule() {
+    ~TetranosaurusModule() {
         gui::menu.removeEntry(name);
         gui::waterfall.onFFTRedraw.unbindHandler(&redrawHandler);
         gui::waterfall.onInputProcess.unbindHandler(&inputHandler);
@@ -122,26 +122,26 @@ public:
 
 private:
     static void menuHandler(void* ctx) {
-        auto* _this = (TetraMonitorModule*)ctx;
+        auto* _this = (TetranosaurusModule*)ctx;
         if (!_this->enabled) { style::beginDisabled(); }
         if (_this->ui.drawMenu()) { _this->saveConfig(); }
         if (!_this->enabled) { style::endDisabled(); }
     }
 
     static void fftRedraw(ImGui::WaterFall::FFTRedrawArgs args, void* ctx) {
-        auto* _this = (TetraMonitorModule*)ctx;
+        auto* _this = (TetranosaurusModule*)ctx;
         if (!_this->enabled) { return; }
         if (_this->ui.drawWindow()) { _this->saveConfig(); }
     }
 
     // Runs before the waterfall handles the mouse: clicks on the monitor window must not tune or drag the waterfall
     static void waterfallInput(ImGui::WaterFall::InputHandlerArgs args, void* ctx) {
-        auto* _this = (TetraMonitorModule*)ctx;
+        auto* _this = (TetranosaurusModule*)ctx;
         if (_this->enabled && _this->ui.wantsInput()) { gui::waterfall.inputHandled = true; }
     }
 
     static void sampleRateChangeHandler(float sampleRate, void* ctx) {
-        auto* _this = (TetraMonitorModule*)ctx;
+        auto* _this = (TetranosaurusModule*)ctx;
         _this->audioSampRate = sampleRate;
         _this->resamp.tempStop();
         _this->resamp.setOutSamplerate(sampleRate);
@@ -176,17 +176,17 @@ private:
 
 MOD_EXPORT void _INIT_() {
     json def = json({});
-    config.setPath(core::args["root"].s() + "/tetra_monitor_config.json");
+    config.setPath(core::args["root"].s() + "/tetranosaurus_config.json");
     config.load(def);
     config.enableAutoSave();
 }
 
 MOD_EXPORT ModuleManager::Instance* _CREATE_INSTANCE_(std::string name) {
-    return new TetraMonitorModule(name);
+    return new TetranosaurusModule(name);
 }
 
 MOD_EXPORT void _DELETE_INSTANCE_(void* instance) {
-    delete (TetraMonitorModule*)instance;
+    delete (TetranosaurusModule*)instance;
 }
 
 MOD_EXPORT void _END_() {

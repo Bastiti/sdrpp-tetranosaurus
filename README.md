@@ -1,23 +1,119 @@
-# TETRA Monitor for SDR++
+# sdrpp-tetranosaurus
 
-An SDR++ module that decodes TETRA: the trunked downlink (TMO) and Direct Mode (DMO).
+*A TETRA decoder for SDR++ with a big appetite for bits.*
 
-- π/4-DQPSK demodulator with soft decisions, automatic frequency correction and inverted-spectrum detection
-- TMO: cell information (SYNC, SYSINFO, D-MLE-SYSINFO, neighbour cells, network time), calls, SDS (status, text, LIP), MM and CMCE signalling, speech channel decoding per timeslot
-- DMO: DMAC-SYNC/DATA, fragmented messages, DM-SETUP/OCCUPIED/RELEASE/TX CEASED, SDS, traffic
-- Monitor window: live timeslot ribbon, constellation, cell, calls, SDS, log with filters, signal statistics
-- Audio from any timeslot: Auto, TS1 to TS4, or off
+Tetranosaurus is an [SDR++](https://github.com/AlexandreRouma/SDRPlusPlus) module that decodes TETRA radio:
+the trunked network downlink (TMO, a base station talking to radios) and Direct Mode (DMO, radios talking to
+each other without a network). It shows what the network is doing, slot by slot, and plays the speech.
 
-Speech is decoded by an in-house implementation of the TETRA ACELP codec (EN 300 395-2), bit-exact with the ETSI
-reference decoder, including bad-frame concealment.
+Everything from the radio samples to the audio is implemented here. The module links nothing but SDR++ itself.
 
-No third-party libraries: the module only uses what SDR++ itself links.
+## What you get
+
+- **Cell information**: network (MCC/MNC), colour code, location area, carrier and frequencies, services,
+  security class, neighbour cells, network time. Non-standard settings are flagged (for example a duplex spacing
+  that radios cannot derive from the broadcast).
+- **Timeslot ribbon**: the last 72 frames of all four timeslots, coloured by what each slot carried
+  (control, sync, speech, stolen signalling, encrypted, unallocated, CRC error). Hover a cell for details.
+- **Constellation**: the π/4-DQPSK star (8 points), or the 4-point differential view the bit decisions use.
+- **Calls**: who called whom, group or individual, timeslot, current talker, duration, how the call ended.
+- **SDS**: status messages, text messages (GSM 7-bit, Latin-1, UCS-2), location (LIP) and raw data.
+- **Log**: every decoded MAC, LLC, MLE, MM, CMCE, SDS and SNDCP message, with layer filters and search.
+- **Audio**: speech from the timeslot you choose (Auto, TS1 to TS4, Off). Encrypted calls are marked, not played.
+- **Signal**: modulation error ratio, frequency offset, per-channel CRC statistics.
 
 ## Using it
 
-1. Open SDR++, go to **Module Manager**, pick `tetra_monitor`, give it a name and press **+**.
-2. Choose **TMO** or **DMO** in its menu and put the VFO on the carrier. Tune a little off centre so the RTL-SDR DC spike is outside the 25 kHz channel.
-3. Tick **Monitor window** for the full view. In TMO, **Audio from** selects the timeslot to listen to.
+1. In SDR++ open **Module Manager**, pick `tetranosaurus`, give it a name and press **+**.
+2. In its menu choose **TMO** or **DMO** and put the VFO on the carrier. With an RTL-SDR, tune the centre a little
+   off the carrier so the DC spike stays outside the 25 kHz channel.
+3. Tick **Monitor window** for the full view. In TMO, **Audio from** selects the timeslot you hear.
+
+Clicks on the monitor window stay in the window; the waterfall behind it is not tuned.
+
+## How it works
+
+```
+VFO 72 kS/s ─► demodulator ─► slot sync ─► channel decoding ─► MAC ─► LLC ─► MLE ─► MM / CMCE / SDS ─► model ─► UI
+                (soft bits)                       │                                                       ▲
+                                                  └─► TCH/S speech ─► ACELP decoder ─► audio (8 kHz)      │
+                                                                         timeslot selection ──────────────┘
+```
+
+### 1. Demodulator (`core/demod.cpp`)
+
+TETRA sends 18 000 symbols per second with π/4-DQPSK: every symbol turns the carrier phase by ±45° or ±135°,
+which carries two bits. The module asks SDR++ for 72 kS/s (4 samples per symbol) and then:
+
+- **Matched filter**: a root-raised-cosine filter (roll-off 0.35), the counterpart of the transmitter's filter, so
+  the symbols don't smear into each other.
+- **Timing recovery**: a Gardner detector finds the best sampling instant between samples; an interpolator takes
+  the sample there.
+- **Differential detection**: each symbol is compared with the previous one. Only the phase *change* matters, so
+  the receiver needs no carrier phase lock.
+- **Frequency correction**: raising the phase change to the 4th power removes the modulation and leaves the
+  frequency error, which steers a local oscillator. While nothing is locked, a coarse estimator pulls in large
+  offsets first (for example a cheap dongle that is several kHz off).
+- **Soft bits**: instead of hard 0/1 decisions, each bit comes out with a confidence. The error correction uses it
+  and gains a few dB over hard decisions.
+- **Inverted spectrum** is detected from the training sequences and corrected automatically.
+- In DMO the signal comes in bursts: the AGC reacts quickly and the loops freeze between bursts so they keep
+  their timing.
+
+### 2. Slot synchronisation (`core/decoder.cpp`)
+
+A TETRA frame has four timeslots of 510 bits. Each burst carries a known **training sequence** in the middle:
+the 38-bit sync sequence in synchronisation bursts, or one of two 22-bit sequences in normal bursts (one channel
+per slot, or two half-slot channels).
+
+The decoder searches the bit stream for the sync sequence, decodes the synchronisation block behind it, and when
+its CRC is correct it knows the slot boundaries and the time (timeslot, frame, multiframe). From then on it checks
+the training sequence of every slot, allowing a ±2 symbol slip, and drops back to searching if they disappear.
+
+### 3. Channel decoding (`core/coding.cpp`)
+
+The bits on air are protected and shuffled. For each block the decoder undoes, in order:
+
+| Step | What it undoes |
+|---|---|
+| Descrambling | a 32-bit LFSR keyed by the cell (MCC, MNC, colour code) or, in DMO, by the transmitting radio |
+| Deinterleaving | the bits were spread over the block so a short fade only hits a few of them |
+| Depuncturing | a rate 1/4 convolutional code with bits removed to reach rate 2/3 |
+| Viterbi decoding | soft-decision maximum likelihood, 16 states |
+| CRC-16 | tells whether the block is right |
+
+The access assignment field (AACH, which says what each slot is used for) uses a Reed-Muller (30,14) code,
+decoded here by maximum likelihood over all 16 384 codewords. Speech (TCH/S) has its own protection: three
+classes of bits with different code rates and an 8-bit CRC on the most sensitive class.
+
+### 4. Protocol layers (`core/protocol.cpp`, `core/dmo_protocol.cpp`)
+
+- **MAC**: MAC-RESOURCE (addressed messages), fragmentation and reassembly, broadcasts (SYNC, SYSINFO,
+  ACCESS-DEFINE), channel allocations, encryption flags.
+- **LLC**: basic link messages, with or without checksum.
+- **MLE**: network broadcast (neighbour cells, network time).
+- **MM**: registrations, group attachments.
+- **CMCE**: call setup, connect, transmission grants, releases, SDS, status.
+- **DMO**: DMAC-SYNC (split over two blocks), DMAC-DATA, fragmentation, DM-SETUP/OCCUPIED/RELEASE/TX CEASED,
+  reservations and SDS. DMO bursts are scrambled with a code made from the transmitting radio's address, learnt from
+  its synchronisation bursts.
+
+Calls are followed across messages: a setup creates the call, transmission grants set the current talker, and the
+channel allocation tells which timeslot carries the speech.
+
+### 5. Speech (`core/acelp.cpp`)
+
+TETRA speech uses ACELP at 4.567 kbit/s: every 30 ms, 137 bits describe the voice as a filter (the vocal tract,
+10 line spectral pairs from three codebooks), a pitch period (from the recent past of the excitation) and an
+algebraic pulse pattern, with their gains. The decoder rebuilds the excitation, runs it through the filter and
+outputs 8 kHz audio. Bad frames are concealed by reusing and fading the last good parameters.
+
+This is an in-house implementation of the decoder defined in ETSI EN 300 395-2, using the standard's
+fixed-point arithmetic so it is bit-exact with the reference; only the codebook tables (standard data) are taken
+from the specification.
+
+In **Auto** mode the speech comes from the timeslot that most recently carried good speech and stays there while
+it keeps talking; TS1 to TS4 force a timeslot.
 
 ## Building
 
@@ -29,24 +125,27 @@ From a PowerShell prompt in this folder:
 powershell -ExecutionPolicy Bypass -File windows\build.ps1
 ```
 
-The script checks for Git, CMake and the Visual Studio C++ build tools (and prints the `winget` command for anything missing), installs the same libraries SDR++'s own Windows build uses (PothosSDR for VOLK, vcpkg for fftw3, glfw3 and zstd), builds the module against the SDR++ nightly source, and writes a ready-to-run SDR++ nightly with the module in `dist\sdrpp_windows_x64`. Use `-SdrppDir <folder>` to copy the DLL into an existing SDR++ nightly instead.
+The script checks for Git, CMake and the Visual Studio C++ build tools (and prints the `winget` command for anything
+missing), installs what SDR++'s own Windows build uses (PothosSDR for VOLK, vcpkg for fftw3, glfw3 and zstd), finds
+the exact SDR++ commit the current nightly was built from, builds the module in that source tree and writes a
+ready-to-run SDR++ nightly with the module in `dist\sdrpp_windows_x64`.
 
-**The DLL only works in the exact SDR++ build it was compiled against.** SDR++ has no plugin compatibility check, so a
-DLL built for one version crashes another one as soon as the module is added. The script builds against the exact
-commit the current SDR++ nightly was made from (`tetra_monitor_build.txt` in the output folder names it); use the
-`sdrpp.exe` from that folder, not an older SDR++ install such as v1.1.0.
+**The DLL only works in the exact SDR++ build it was compiled against.** SDR++ has no plugin compatibility check: a
+DLL built for another version crashes SDR++ as soon as the module is added. Use the `sdrpp.exe` from the output
+folder (`tetranosaurus_build.txt` names the SDR++ commit), not an older install.
 
-Without a local toolchain: every push builds the Windows DLL on GitHub Actions (`windows-module` job); download it from the run's artifacts.
+Without a local toolchain: every push builds everything on GitHub Actions; download
+`sdrpp-with-tetranosaurus-windows-x64` from the run's artifacts.
 
 ### Linux
 
-Build SDR++ from source, then point CMake at it:
+Build SDR++ from source, then build the module against it:
 
 ```sh
 cmake -B build-mod -DCMAKE_BUILD_TYPE=Release \
       -DSDRPP_MODULE_CMAKE=<sdrpp build>/sdrpp_module.cmake -DSDRPP_CORE_ROOT=<sdrpp source>/core
 cmake --build build-mod
-cp build-mod/tetra_monitor.so <sdrpp prefix>/lib/sdrpp/plugins/
+cp build-mod/tetranosaurus.so <sdrpp prefix>/lib/sdrpp/plugins/
 ```
 
 ## Tests
@@ -55,21 +154,30 @@ cp build-mod/tetra_monitor.so <sdrpp prefix>/lib/sdrpp/plugins/
 tests/run_tests.sh
 ```
 
-Runs the channel coding unit tests, then end-to-end tests on TMO and DMO signals synthesised by
-[libtetra](https://github.com/sp5wwp/libtetra)'s generators (fetched and built by the script; test only,
-nothing from it is linked into the module), and checks the ACELP decoder bit for bit against the ETSI reference codec,
-which the script downloads and builds as a test oracle only. Decoded speech frames, audio and DMO traffic are all checked
-bit for bit.
+- Unit tests of the channel coding against FlowStation's test vectors.
+- TMO and DMO signals synthesised by [libtetra](https://github.com/sp5wwp/libtetra)'s generators, with frequency
+  offsets and noise: cell, calls, SDS, fragmented messages, timeslot selection; decoded speech frames and DMO traffic
+  are compared bit for bit with what the generator sent.
+- The ACELP decoder against the ETSI reference codec: encoded speech, random and bad frames, and the whole chain from
+  radio signal to audio, all bit-exact.
 
-`build/tetra_cli` decodes IQ recordings offline:
+libtetra and the ETSI codec are fetched and built by the script as test tools only; nothing from them is in the module.
+
+`build/tetra_cli` runs the same decoder on IQ recordings:
 
 ```sh
-build/tetra_cli [--dmo] [--audio N] <file> <cu8|cs16|cf32> <sample_rate> <offset_hz> [out.wav]
+build/tetra_cli [--dmo] [--audio N] [--speech-out f.ser] [--traffic-out f.txt] <file> <cu8|cs16|cf32> <sample_rate> <offset_hz> [out.wav]
 ```
+
+## Not decoded
+
+- Encrypted traffic (TEA): marked as encrypted, not decrypted.
+- The uplink (radios to base station).
+- TEDS (TETRA high-speed data) and the advanced link (AL) of the LLC.
+- DMO through a gateway (DM-GATE).
 
 ## Credits
 
-The ACELP codebook tables in `core/acelp_tables.h` are data from the ETSI EN 300 395-2 reference implementation.
-
-Channel coding (scrambling, interleaving, puncturing, CRC, Reed-Muller and speech bit-ordering tables) is a C++ port of
-[FlowStation](https://github.com/razvanzeces/flowstation) (Apache-2.0).
+- Channel coding tables and procedures are a C++ port of [FlowStation](https://github.com/razvanzeces/flowstation)
+  (Apache-2.0).
+- The ACELP codebook tables in `core/acelp_tables.h` are data from the ETSI EN 300 395-2 reference implementation.

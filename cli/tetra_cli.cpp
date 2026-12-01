@@ -1,4 +1,4 @@
-// Offline driver for the TETRA Monitor core: decodes an IQ recording and prints the event log.
+// Offline driver for the Tetranosaurus core: decodes an IQ recording and prints the event log.
 // usage: tetra_cli [--dmo] [--audio N] [--speech-out f.ser] [--traffic-out f.txt] [--quiet] <file> <cu8|cs16|cf32> <sample_rate> <offset_hz> [out.wav]
 //   --traffic-out writes each traffic slot as 'tn fn <432 descrambled type-4 bits>' per line
 //   --speech-out writes every decoded TCH/S frame in ETSI serial format (BFI + 137 bits as int16, per 30 ms frame)

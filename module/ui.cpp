@@ -513,7 +513,7 @@ bool TetraUi::drawWindow() {
     ImGui::SetNextWindowPos(ImVec2(340, 120), ImGuiCond_FirstUseEver);
     ImGui::SetNextWindowBgAlpha(1.0f);
     bool open = true;
-    if (ImGui::Begin(("TETRA Monitor##win_" + name).c_str(), &open, ImGuiWindowFlags_NoCollapse)) {
+    if (ImGui::Begin(("Tetranosaurus##win_" + name).c_str(), &open, ImGuiWindowFlags_NoCollapse)) {
         winMin = ImGui::GetWindowPos();
         winMax = ImVec2(winMin.x + ImGui::GetWindowSize().x, winMin.y + ImGui::GetWindowSize().y);
         winVisible = true;

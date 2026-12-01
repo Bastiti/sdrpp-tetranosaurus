@@ -1,20 +1,20 @@
 <#
 .SYNOPSIS
-    Builds the TETRA Monitor module for SDR++ on Windows 10/11 and packages it with a matching SDR++.
+    Builds the Tetranosaurus module for SDR++ on Windows 10/11 and packages it with a matching SDR++.
 
 .DESCRIPTION
     1. Checks for Git, CMake and the Visual Studio C++ build tools (prints the winget command if one is missing).
     2. Installs the libraries SDR++'s core is built against, the same way SDR++'s own CI does:
        PothosSDR (VOLK) and vcpkg's fftw3, glfw3 and zstd.
-    3. Clones SDR++ at the exact commit the current nightly was built from and builds tetra_monitor inside
+    3. Clones SDR++ at the exact commit the current nightly was built from and builds tetranosaurus inside
        that tree, like a built-in module.
-    4. Downloads the SDR++ nightly for Windows (same commit) and drops tetra_monitor.dll into its modules folder.
+    4. Downloads the SDR++ nightly for Windows (same commit) and drops tetranosaurus.dll into its modules folder.
 
     Run from a normal PowerShell prompt:  powershell -ExecutionPolicy Bypass -File windows\build.ps1
     The only step that asks for administrator rights is the one-time PothosSDR install.
 
 .PARAMETER WorkDir
-    Where dependencies and build files go. Default: %LOCALAPPDATA%\tetra-monitor-build
+    Where dependencies and build files go. Default: %LOCALAPPDATA%\tetranosaurus-build
 
 .PARAMETER OutDir
     Where the ready-to-run SDR++ folder is written. Default: <repo>\dist
@@ -24,7 +24,7 @@
     build: a DLL built for one SDR++ version crashes any other version (SDR++ has no plugin ABI check).
 #>
 param(
-    [string]$WorkDir = (Join-Path $env:LOCALAPPDATA 'tetra-monitor-build'),
+    [string]$WorkDir = (Join-Path $env:LOCALAPPDATA 'tetranosaurus-build'),
     [string]$OutDir = '',
     [string]$SdrppDir = ''
 )
@@ -107,7 +107,7 @@ Run (Join-Path $vcpkg 'vcpkg.exe') @('install', 'fftw3:x64-windows', 'glfw3:x64-
 # ZIP was uploaded.
 Step 'Finding the SDR++ commit of the current nightly build'
 $api = 'https://api.github.com/repos/AlexandreRouma/SDRPlusPlus'
-$hdr = @{ 'User-Agent' = 'tetra-monitor-build' }
+$hdr = @{ 'User-Agent' = 'tetranosaurus-build' }
 if ($env:GITHUB_TOKEN) { $hdr['Authorization'] = "Bearer $env:GITHUB_TOKEN" }
 $asset = (Invoke-RestMethod "$api/releases/tags/nightly" -Headers $hdr).assets | Where-Object { $_.name -eq 'sdrpp_windows_x64.zip' }
 $assetTime = [datetime]$asset.updated_at
@@ -124,12 +124,12 @@ Run git @('-C', $src, 'fetch', '-q', '--depth', '1', $SdrppGit, $sha)
 Run git @('-C', $src, 'checkout', '-q', 'FETCH_HEAD')
 $commit = $sha.Substring(0, 7)
 
-$mod = Join-Path $src 'decoder_modules\tetra_monitor'
+$mod = Join-Path $src 'decoder_modules\tetranosaurus'
 New-Item -ItemType Directory -Force -Path $mod | Out-Null
 Copy-Item -Recurse -Force (Join-Path $Repo 'core') $mod
 Copy-Item -Recurse -Force (Join-Path $Repo 'module') $mod
 Copy-Item -Force (Join-Path $Repo 'CMakeLists.txt') $mod
-Add-Content -Path (Join-Path $src 'CMakeLists.txt') -Value "`nadd_subdirectory(`"decoder_modules/tetra_monitor`")"
+Add-Content -Path (Join-Path $src 'CMakeLists.txt') -Value "`nadd_subdirectory(`"decoder_modules/tetranosaurus`")"
 
 # Only the core and our module are needed: switch every optional SDR++ module off so no
 # hardware SDK has to be installed.
@@ -145,10 +145,10 @@ Run cmake (@('-S', $src, '-B', $build, '-A', 'x64', "-DCMAKE_TOOLCHAIN_FILE=$vcp
              '-DCMAKE_POLICY_VERSION_MINIMUM=3.5',
              '-DCMAKE_CXX_FLAGS=/D_DISABLE_CONSTEXPR_MUTEX_CONSTRUCTOR') + $opts)
 
-Step 'Build tetra_monitor'
-Run cmake @('--build', $build, '--config', 'Release', '--target', 'tetra_monitor', '--parallel')
-$dll = Get-ChildItem -Path $build -Recurse -Filter 'tetra_monitor.dll' | Select-Object -First 1
-if (-not $dll) { throw 'tetra_monitor.dll was not produced' }
+Step 'Build tetranosaurus'
+Run cmake @('--build', $build, '--config', 'Release', '--target', 'tetranosaurus', '--parallel')
+$dll = Get-ChildItem -Path $build -Recurse -Filter 'tetranosaurus.dll' | Select-Object -First 1
+if (-not $dll) { throw 'tetranosaurus.dll was not produced' }
 Write-Host "Built $($dll.FullName)"
 
 # ---- 4. Package with a matching SDR++ ----
@@ -173,6 +173,6 @@ else {
     Copy-Item -Force $dll.FullName (Join-Path $target 'modules')
 }
 
-Set-Content -Path (Join-Path $target 'tetra_monitor_build.txt') -Value "tetra_monitor.dll built against SDR++ commit $sha. Only use it with this SDR++."
-Write-Host "`nDone. SDR++ with TETRA Monitor: $target (SDR++ commit $commit)" -ForegroundColor Green
-Write-Host 'Start sdrpp.exe, open Module Manager, pick "tetra_monitor", give it a name (e.g. TETRA) and press "+".'
+Set-Content -Path (Join-Path $target 'tetranosaurus_build.txt') -Value "tetranosaurus.dll built against SDR++ commit $sha. Only use it with this SDR++."
+Write-Host "`nDone. SDR++ with Tetranosaurus: $target (SDR++ commit $commit)" -ForegroundColor Green
+Write-Host 'Start sdrpp.exe, open Module Manager, pick "tetranosaurus", give it a name (e.g. TETRA) and press "+".'
