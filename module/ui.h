@@ -10,6 +10,8 @@ public:
     // Both return true when a persisted setting changed
     bool drawMenu();
     bool drawWindow();
+    // True when mouse or keyboard input belongs to the monitor window, so the waterfall behind it must ignore it
+    bool wantsInput();
 
     bool dmo = false;
     int audioMode = 0;
@@ -30,6 +32,11 @@ private:
     char filter[64] = "";
     bool follow = true;
     uint64_t seenSerial = 0;
+
+    ImVec2 winMin{ 0, 0 }, winMax{ 0, 0 };
+    bool winVisible = false;
+    bool captured = false; // a click or drag started inside the window and is still held
+    bool typing = false;
 
     void constellation(float size);
     void ribbon(float width);

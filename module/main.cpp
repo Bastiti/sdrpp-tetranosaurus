@@ -79,12 +79,16 @@ public:
         redrawHandler.ctx = this;
         redrawHandler.handler = fftRedraw;
         gui::waterfall.onFFTRedraw.bindHandler(&redrawHandler);
+        inputHandler.ctx = this;
+        inputHandler.handler = waterfallInput;
+        gui::waterfall.onInputProcess.bindHandler(&inputHandler);
         gui::menu.registerEntry(name, menuHandler, this, this);
     }
 
     ~TetraMonitorModule() {
         gui::menu.removeEntry(name);
         gui::waterfall.onFFTRedraw.unbindHandler(&redrawHandler);
+        gui::waterfall.onInputProcess.unbindHandler(&inputHandler);
         stream.stop();
         if (enabled) {
             block.stop();
@@ -130,6 +134,12 @@ private:
         if (_this->ui.drawWindow()) { _this->saveConfig(); }
     }
 
+    // Runs before the waterfall handles the mouse: clicks on the monitor window must not tune or drag the waterfall
+    static void waterfallInput(ImGui::WaterFall::InputHandlerArgs args, void* ctx) {
+        auto* _this = (TetraMonitorModule*)ctx;
+        if (_this->enabled && _this->ui.wantsInput()) { gui::waterfall.inputHandled = true; }
+    }
+
     static void sampleRateChangeHandler(float sampleRate, void* ctx) {
         auto* _this = (TetraMonitorModule*)ctx;
         _this->audioSampRate = sampleRate;
@@ -160,6 +170,7 @@ private:
     SinkManager::Stream stream;
     EventHandler<float> srChangeHandler;
     EventHandler<ImGui::WaterFall::FFTRedrawArgs> redrawHandler;
+    EventHandler<ImGui::WaterFall::InputHandlerArgs> inputHandler;
     double audioSampRate = 48000;
 };
 

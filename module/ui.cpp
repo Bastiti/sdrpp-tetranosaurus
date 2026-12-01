@@ -407,6 +407,7 @@ void TetraUi::tabLog() {
     }
     ImGui::SetNextItemWidth(160);
     ImGui::InputTextWithHint(("##filter_" + name).c_str(), "filter (SSI, text)", filter, sizeof(filter));
+    typing = ImGui::IsItemActive();
     ImGui::SameLine();
     ImGui::Checkbox(("Follow##" + name).c_str(), &follow);
     ImGui::SameLine();
@@ -491,7 +492,21 @@ void TetraUi::tabSignal() {
     ImGui::EndGroup();
 }
 
+bool TetraUi::wantsInput() {
+    if (!winVisible) {
+        captured = typing = false;
+        return false;
+    }
+    ImVec2 mp = ImGui::GetMousePos();
+    bool inside = mp.x >= winMin.x && mp.x < winMax.x && mp.y >= winMin.y && mp.y < winMax.y;
+    if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) || ImGui::IsMouseClicked(ImGuiMouseButton_Right)) { captured = inside; }
+    else if (!ImGui::IsMouseDown(ImGuiMouseButton_Left) && !ImGui::IsMouseDown(ImGuiMouseButton_Right)) { captured = false; }
+    return inside || captured || typing;
+}
+
 bool TetraUi::drawWindow() {
+    winVisible = false;
+    typing = false;
     if (!showWindow) { return false; }
     bool changed = false;
     ImGui::SetNextWindowSize(ImVec2(980, 640), ImGuiCond_FirstUseEver);
@@ -499,6 +514,9 @@ bool TetraUi::drawWindow() {
     ImGui::SetNextWindowBgAlpha(1.0f);
     bool open = true;
     if (ImGui::Begin(("TETRA Monitor##win_" + name).c_str(), &open, ImGuiWindowFlags_NoCollapse)) {
+        winMin = ImGui::GetWindowPos();
+        winMax = ImVec2(winMin.x + ImGui::GetWindowSize().x, winMin.y + ImGui::GetWindowSize().y);
+        winVisible = true;
         header();
         ImGui::Spacing();
         const float cs = 150.0f;
