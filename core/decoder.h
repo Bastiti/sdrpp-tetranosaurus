@@ -49,7 +49,7 @@ namespace tetra {
         bool justSynced = false;
         int misses = 0;
         TdmaTime time;
-        uint32_t scramb = 0;
+        uint32_t colour = 0;
         uint64_t slotCounter = 0;
         uint64_t lastGoodVoice[4] = { 0, 0, 0, 0 };
         int curAudioTs = 0;

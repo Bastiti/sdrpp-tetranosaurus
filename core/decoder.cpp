@@ -81,7 +81,7 @@ namespace tetra {
                 for (size_t i = start; i < bits.size(); i += 2) { bits[i] = (soft_t)-bits[i]; }
             }
             uint8_t t1[60];
-            if (!decodeControl(BSCH_P, &bits[start + 94], SCRAMB_INIT, t1)) {
+            if (!decodeControl(BSCH_P, &bits[start + 94], NULL_COLOUR, t1)) {
                 if (flip) {
                     for (size_t i = start; i < bits.size(); i += 2) { bits[i] = (soft_t)-bits[i]; }
                 }
@@ -101,7 +101,7 @@ namespace tetra {
             else {
                 std::lock_guard<std::mutex> lck(m.mtx);
                 proto.bsch(t1, time);
-                scramb = scrambInit(m.cell.mcc, m.cell.mnc, m.cell.colourCode);
+                colour = tmoColourCode(m.cell.mcc, m.cell.mnc, m.cell.colourCode);
                 m.locked = true;
                 m.now = time;
                 m.addLog(Layer::Phy, 0, fmt("Synchronised at %s%s, frequency offset %.0f Hz", time.str().c_str(),
@@ -200,7 +200,7 @@ namespace tetra {
 
         if (b == SB) {
             uint8_t t1[124];
-            bool ok = decodeControl(BSCH_P, s + 94, SCRAMB_INIT, t1);
+            bool ok = decodeControl(BSCH_P, s + 94, NULL_COLOUR, t1);
             (ok ? m.stats.crcOk[0] : m.stats.crcFail[0])++;
             if (ok) {
                 TdmaTime st = time;
@@ -213,13 +213,13 @@ namespace tetra {
                     m.now = time;
                     ts = time.tn - 1;
                 }
-                scramb = scrambInit(m.cell.mcc, m.cell.mnc, m.cell.colourCode);
+                colour = tmoColourCode(m.cell.mcc, m.cell.mnc, m.cell.colourCode);
             }
             int dist;
-            AachInfo a = proto.aach(decodeAach(s + 252, scramb, &dist), time);
+            AachInfo a = proto.aach(decodeAach(s + 252, colour, &dist), time);
             m.stats.aach++;
             m.stats.aachErrBits += dist;
-            bool ok2 = decodeControl(SCH_HD_P, s + 282, scramb, t1);
+            bool ok2 = decodeControl(SCH_HD_P, s + 282, colour, t1);
             (ok2 ? m.stats.crcOk[1] : m.stats.crcFail[1])++;
             std::string what = "SCH/HD";
             if (ok2) {
@@ -236,7 +236,7 @@ namespace tetra {
         memcpy(aachBits, s + 230, 14);
         memcpy(aachBits + 14, s + 266, 16);
         int dist;
-        AachInfo a = proto.aach(decodeAach(aachBits, scramb, &dist), time);
+        AachInfo a = proto.aach(decodeAach(aachBits, colour, &dist), time);
         m.stats.aach++;
         m.stats.aachErrBits += dist;
         bool traffic = a.traffic();
@@ -249,11 +249,11 @@ namespace tetra {
             if (traffic) {
                 Call* call = m.activeCallOnTs(time.tn);
                 std::string who = call ? fmt(", call %u%s", call->id, call->talker ? fmt(", talker %s", fmtSsi(call->talker).c_str()).c_str() : "") : "";
-                speech(full, scramb, time.tn, call && call->encrypted, fmt("Traffic (TCH/S, usage marker %d)", a.dlUsage) + who, audio);
+                speech(full, colour, time.tn, call && call->encrypted, fmt("Traffic (TCH/S, usage marker %d)", a.dlUsage) + who, audio);
                 return;
             }
             uint8_t t1[268];
-            bool ok = decodeControl(SCH_F_P, full, scramb, t1);
+            bool ok = decodeControl(SCH_F_P, full, colour, t1);
             (ok ? m.stats.crcOk[2] : m.stats.crcFail[2])++;
             BlockResult r;
             if (ok) { r = proto.macBlock(t1, 268, Lchan::SCH_F, time); }
@@ -264,14 +264,14 @@ namespace tetra {
 
         // NDB2: two half-slot channels
         uint8_t t1[124];
-        bool ok1 = decodeControl(SCH_HD_P, s + 14, scramb, t1);
+        bool ok1 = decodeControl(SCH_HD_P, s + 14, colour, t1);
         (ok1 ? m.stats.crcOk[1] : m.stats.crcFail[1])++;
         BlockResult r1, r2;
         if (ok1) { r1 = proto.macBlock(t1, 124, traffic ? Lchan::STCH : Lchan::SCH_HD, time); }
         bool second = !traffic || r1.secondHalfStolen;
         bool ok2 = false;
         if (second) {
-            ok2 = decodeControl(SCH_HD_P, s + 282, scramb, t1);
+            ok2 = decodeControl(SCH_HD_P, s + 282, colour, t1);
             (ok2 ? m.stats.crcOk[1] : m.stats.crcFail[1])++;
             if (ok2) { r2 = proto.macBlock(t1, 124, traffic ? Lchan::STCH : Lchan::SCH_HD, time); }
         }
@@ -291,7 +291,7 @@ namespace tetra {
             soft_t t4[432];
             uint8_t hard[432];
             memcpy(t4, full, 432);
-            scrambleSoft(scr, t4, 432);
+            scramble(scr, t4, 432);
             for (int i = 0; i < 432; i++) { hard[i] = t4[i] > 0; }
             onTraffic(time, hard);
         }
@@ -340,8 +340,8 @@ namespace tetra {
 
         if (b == SB) { // DM synchronisation burst
             uint8_t sch[60 + 124];
-            bool ok1 = decodeControl(BSCH_P, s + 94, SCRAMB_INIT, sch);
-            bool ok2 = ok1 && decodeControl(SCH_HD_P, s + DMO_BLK2, SCRAMB_INIT, sch + 60);
+            bool ok1 = decodeControl(BSCH_P, s + 94, NULL_COLOUR, sch);
+            bool ok2 = ok1 && decodeControl(SCH_HD_P, s + DMO_BLK2, NULL_COLOUR, sch + 60);
             (ok1 ? m.stats.crcOk[0] : m.stats.crcFail[0])++;
             if (ok1) { (ok2 ? m.stats.crcOk[1] : m.stats.crcFail[1])++; }
             if (ok2) {

@@ -1,5 +1,6 @@
 #include <algorithm>
 #include "dmo_protocol.h"
+#include "coding.h"
 #include "protocol.h"
 #include <cstdio>
 
@@ -62,11 +63,10 @@ namespace tetra {
         idle = 0;
     }
 
-    static uint32_t colourCode(uint32_t mni, uint32_t src) { return ((mni & 0x3F) << 24) | (src & 0xFFFFFF); }
+    static uint32_t colourCode(uint32_t mni, uint32_t src) { return dmoColourCode(mni, src); }
 
     uint32_t DmoProtocol::scrambling(bool schF) const {
-        uint32_t c = (schF && frag.active) || !haveDcc ? frag.dcc : dcc;
-        return (c << 2) | 3;
+        return (schF && frag.active) || !haveDcc ? frag.dcc : dcc;
     }
 
     void DmoProtocol::startFrag(const Hdr& h, const uint8_t* b, int start, int end, uint32_t dccFor) {

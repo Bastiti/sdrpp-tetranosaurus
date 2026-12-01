@@ -6,7 +6,8 @@ Tetranosaurus is an [SDR++](https://github.com/AlexandreRouma/SDRPlusPlus) modul
 the trunked network downlink (TMO, a base station talking to radios) and Direct Mode (DMO, radios talking to
 each other without a network). It shows what the network is doing, slot by slot, and plays the speech.
 
-Everything from the radio samples to the audio is implemented here. The module links nothing but SDR++ itself.
+Everything from the radio samples to the audio is implemented here, from the ETSI standards. The module links nothing
+but SDR++ itself.
 
 ## What you get
 
@@ -154,7 +155,7 @@ cp build-mod/tetranosaurus.so <sdrpp prefix>/lib/sdrpp/plugins/
 tests/run_tests.sh
 ```
 
-- Unit tests of the channel coding against FlowStation's test vectors.
+- Unit tests of the channel coding: round trips with bit errors and erasures, CRC detection, AACH correction.
 - TMO and DMO signals synthesised by [libtetra](https://github.com/sp5wwp/libtetra)'s generators, with frequency
   offsets and noise: cell, calls, SDS, fragmented messages, timeslot selection; decoded speech frames and DMO traffic
   are compared bit for bit with what the generator sent.
@@ -178,6 +179,6 @@ build/tetra_cli [--dmo] [--audio N] [--speech-out f.ser] [--traffic-out f.txt] <
 
 ## Credits
 
-- Channel coding tables and procedures are a C++ port of [FlowStation](https://github.com/razvanzeces/flowstation)
-  (Apache-2.0).
+- The speech channel coding tables in `core/speech_tables.h` (bit classes, puncturing, CRC sets) are data from the
+  ETSI EN 300 395-2 reference implementation.
 - The ACELP codebook tables in `core/acelp_tables.h` are data from the ETSI EN 300 395-2 reference implementation.

@@ -1,9 +1,9 @@
-// Channel coding checks against FlowStation's test vectors (lmac/components/errorcontrol.rs).
+// Channel coding unit tests: round trips through the encoders with bit errors and erasures.
+// Interoperability with other implementations is covered by tests/e2e.py (libtetra, ETSI reference).
 #include "../core/coding.h"
 #include <cstdio>
 #include <cstring>
 #include <random>
-#include <string>
 #include <vector>
 
 using namespace tetra;
@@ -11,89 +11,136 @@ using namespace tetra;
 static int failures = 0;
 #define CHECK(cond, msg) do { if (!(cond)) { printf("FAIL: %s\n", msg); failures++; } else { printf("ok:   %s\n", msg); } } while (0)
 
-static std::vector<uint8_t> bits(const char* s) {
-    std::vector<uint8_t> v;
-    for (; *s; s++) { v.push_back(*s == '1'); }
+static std::mt19937 rng(1);
+
+static std::vector<soft_t> toSoft(const uint8_t* b, int n) {
+    std::vector<soft_t> v(n);
+    for (int i = 0; i < n; i++) { v[i] = b[i] ? 64 : -64; }
     return v;
 }
-static std::vector<soft_t> soft(const std::vector<uint8_t>& b) {
-    std::vector<soft_t> v;
-    for (auto x : b) { v.push_back(x ? 64 : -64); }
-    return v;
+
+static void damage(std::vector<soft_t>& v, int flips, int erasures) {
+    for (int i = 0; i < flips; i++) { int k = rng() % v.size(); v[k] = (soft_t)-v[k]; }
+    for (int i = 0; i < erasures; i++) { v[rng() % v.size()] = 0; }
 }
-static std::string str(const uint8_t* b, int n) {
-    std::string s;
-    for (int i = 0; i < n; i++) { s += b[i] ? '1' : '0'; }
-    return s;
+
+static bool controlRoundTrip(const BlockParams& p, uint32_t colour, int flips, int erasures) {
+    std::vector<uint8_t> t1(p.type1), t5(p.type5), dec(p.type1);
+    for (auto& b : t1) { b = rng() & 1; }
+    encodeControl(p, t1.data(), colour, t5.data());
+    auto s = toSoft(t5.data(), p.type5);
+    damage(s, flips, erasures);
+    return decodeControl(p, s.data(), colour, dec.data()) && dec == t1;
 }
 
 int main() {
-    // BNCH (SCH/HD coding): encode must match the reference type-5 bits exactly, and decode must round-trip.
-    {
-        const char* t1 = "1000001111101001010000000000101001101110011000000000000000001010000101010100000000000000000000101111111111111111110100100000";
-        const char* t5 = "001101111110011111000110100001101110011100110000111100011000011100101011111100010101101001101001001110011100001010001101101010100000000011010001001101001010101100100110011001111100001011000001010010000011010110110110";
-        uint32_t sc = scrambInit(204, 1337, 1);
-        auto b1 = bits(t1);
-        uint8_t out5[216];
-        encodeControl(SCH_HD_P, b1.data(), sc, out5);
-        CHECK(str(out5, 216) == t5, "BNCH encode matches FlowStation vector");
-        auto s5 = soft(bits(t5));
-        uint8_t dec[124];
-        bool ok = decodeControl(SCH_HD_P, s5.data(), sc, dec);
-        CHECK(ok && str(dec, 124) == t1, "BNCH decode + CRC");
+    const uint32_t cell = tmoColourCode(901, 9999, 1);
+    const uint32_t dmo = dmoColourCode((262u << 14) | 1, 2002);
 
-        // Error tolerance: flip 12 of 216 bits and zero 20 more (erasures)
-        std::mt19937 rng(1);
-        auto noisy = s5;
-        for (int i = 0; i < 3; i++) { int k = rng() % 216; noisy[k] = (soft_t)-noisy[k]; }
-        for (int i = 0; i < 10; i++) { noisy[rng() % 216] = 0; }
-        ok = decodeControl(SCH_HD_P, noisy.data(), sc, dec);
-        CHECK(ok && str(dec, 124) == t1, "BNCH decode with 3 bit errors + 10 erasures");
+    // Scrambling is its own inverse and depends on the colour code
+    {
+        uint8_t a[432], b[432];
+        for (auto& x : a) { x = rng() & 1; }
+        memcpy(b, a, sizeof(a));
+        scramble(cell, b, 432);
+        bool changed = memcmp(a, b, 432) != 0;
+        scramble(cell, b, 432);
+        CHECK(changed && memcmp(a, b, 432) == 0, "scrambling round trip");
+        uint8_t z1[64] = { 0 }, z2[64] = { 0 };
+        scramble(cell, z1, 64);
+        scramble(tmoColourCode(901, 9999, 2), z2, 64);
+        CHECK(memcmp(z1, z2, 64) != 0, "different colour codes give different sequences");
     }
 
-    // BSCH: round trip with SCRAMB_INIT
+    // CRC: any single bit error is detected
     {
-        const char* t1 = "000100000111000010000010000000000110011000001010011100110001";
-        auto b1 = bits(t1);
-        uint8_t t5[120], dec[60];
-        encodeControl(BSCH_P, b1.data(), SCRAMB_INIT, t5);
-        auto s5 = soft(std::vector<uint8_t>(t5, t5 + 120));
-        bool ok = decodeControl(BSCH_P, s5.data(), SCRAMB_INIT, dec);
-        CHECK(ok && str(dec, 60) == t1, "BSCH round trip");
-        s5[3] = (soft_t)-s5[3];
-        s5[50] = (soft_t)-s5[50];
-        s5[99] = (soft_t)-s5[99];
-        ok = decodeControl(BSCH_P, s5.data(), SCRAMB_INIT, dec);
-        CHECK(ok && str(dec, 60) == t1, "BSCH with 3 bit errors");
+        uint8_t m[124];
+        for (auto& x : m) { x = rng() & 1; }
+        uint16_t c = crc16(m, 124);
+        bool all = true;
+        for (int i = 0; i < 124; i++) {
+            m[i] ^= 1;
+            all &= crc16(m, 124) != c;
+            m[i] ^= 1;
+        }
+        CHECK(all, "CRC-16 detects every single-bit error");
     }
 
-    // SCH/F round trip
+    // Control channels
+    for (int i = 0; i < 50; i++) {
+        if (!controlRoundTrip(BSCH_P, NULL_COLOUR, 0, 0) || !controlRoundTrip(SCH_HD_P, cell, 0, 0) || !controlRoundTrip(SCH_F_P, dmo, 0, 0)) {
+            CHECK(false, "clean round trips (BSCH, SCH/HD, SCH/F)");
+            break;
+        }
+        if (i == 49) { CHECK(true, "clean round trips (BSCH, SCH/HD, SCH/F), 50 each"); }
+    }
     {
-        std::mt19937 rng(7);
-        uint8_t t1[268], t5[432], dec[268];
-        for (auto& b : t1) { b = rng() & 1; }
-        uint32_t sc = scrambInit(901, 9999, 1);
-        encodeControl(SCH_F_P, t1, sc, t5);
-        auto s5 = soft(std::vector<uint8_t>(t5, t5 + 432));
-        for (int i = 0; i < 4; i++) { int k = rng() % 432; s5[k] = (soft_t)-s5[k]; }
-        bool ok = decodeControl(SCH_F_P, s5.data(), sc, dec);
-        CHECK(ok && memcmp(dec, t1, 268) == 0, "SCH/F round trip with 4 bit errors");
+        int ok = 0;
+        for (int i = 0; i < 200; i++) { ok += controlRoundTrip(SCH_F_P, cell, 3, 20); }
+        printf("      SCH/F with 3 bit errors + 20 erasures: %d/200 decoded\n", ok);
+        CHECK(ok >= 190, "SCH/F corrects 3 errors + 20 erasures (>= 95 %)");
+        ok = 0;
+        for (int i = 0; i < 200; i++) { ok += controlRoundTrip(SCH_HD_P, cell, 2, 10); }
+        CHECK(ok >= 190, "SCH/HD corrects 2 errors + 10 erasures (>= 95 %)");
+    }
+    {
+        // Corrupted beyond repair must fail the CRC, not decode to something else
+        int wrongButPassing = 0;
+        for (int i = 0; i < 300; i++) {
+            uint8_t t1[124], t5[216], dec[124];
+            for (auto& b : t1) { b = rng() & 1; }
+            encodeControl(SCH_HD_P, t1, cell, t5);
+            auto s = toSoft(t5, 216);
+            damage(s, 60, 0);
+            if (decodeControl(SCH_HD_P, s.data(), cell, dec) && memcmp(dec, t1, 124) != 0) { wrongButPassing++; }
+        }
+        CHECK(wrongButPassing == 0, "heavily damaged blocks are rejected by the CRC");
     }
 
-    // AACH
+    // AACH: RM(30,14) corrects up to 2 errors by maximum likelihood
     {
-        uint32_t sc = scrambInit(204, 1337, 1);
-        auto s5 = soft(bits("100100100001011110111010111011"));
-        int dist = -1;
-        uint16_t v = decodeAach(s5.data(), sc, &dist);
-        uint8_t b[14];
-        for (int i = 0; i < 14; i++) { b[i] = (v >> (13 - i)) & 1; }
-        CHECK(str(b, 14) == "00001010001010" && dist == 0, "AACH decode matches FlowStation vector");
-        s5[5] = (soft_t)-s5[5];
-        s5[17] = (soft_t)-s5[17];
-        v = decodeAach(s5.data(), sc, &dist);
-        for (int i = 0; i < 14; i++) { b[i] = (v >> (13 - i)) & 1; }
-        CHECK(str(b, 14) == "00001010001010" && dist == 2, "AACH corrects 2 bit errors (ML)");
+        bool all = true;
+        for (int i = 0; i < 300; i++) {
+            uint16_t pdu = rng() & 0x3FFF;
+            uint8_t t5[30];
+            encodeAach(pdu, cell, t5);
+            auto s = toSoft(t5, 30);
+            int nflip = i % 3;
+            for (int k = 0; k < nflip; k++) { int j = (k * 13 + i) % 30; s[j] = (soft_t)-s[j]; }
+            int dist;
+            all &= decodeAach(s.data(), cell, &dist) == pdu && dist == nflip;
+        }
+        CHECK(all, "AACH decodes with 0, 1 and 2 bit errors and reports the distance");
+    }
+
+    // TCH/S speech
+    {
+        bool all = true;
+        for (int i = 0; i < 100; i++) {
+            uint8_t codec[274], t5[432], dec[274];
+            for (auto& b : codec) { b = rng() & 1; }
+            encodeSpeech(codec, cell, t5);
+            auto s = toSoft(t5, 432);
+            all &= decodeSpeech(s.data(), cell, dec) && memcmp(dec, codec, 274) == 0;
+        }
+        CHECK(all, "speech round trip, 100 frames");
+        int ok = 0;
+        for (int i = 0; i < 200; i++) {
+            uint8_t codec[274], t5[432], dec[274];
+            for (auto& b : codec) { b = rng() & 1; }
+            encodeSpeech(codec, cell, t5);
+            auto s = toSoft(t5, 432);
+            // errors only in the protected part (class 0 is sent uncoded and cannot be corrected)
+            // position i of the deinterleaved frame (24 x 18 matrix, row by row) is sent at column-major index
+            for (int k = 0; k < 3; k++) {
+                int i = 102 + rng() % 330;
+                int j = (i % 18) * 24 + i / 18;
+                s[j] = (soft_t)-s[j];
+            }
+            ok += decodeSpeech(s.data(), cell, dec) && memcmp(dec, codec, 274) == 0;
+        }
+        printf("      speech with 3 errors in the protected classes: %d/200 corrected\n", ok);
+        CHECK(ok >= 180, "speech: 3 errors in the protected classes corrected (>= 90 %)");
     }
 
     printf("%s (%d failures)\n", failures ? "FAILED" : "ALL PASSED", failures);

@@ -21,7 +21,7 @@ namespace tetra {
         void reset();
 
         bool haveScrambling() const { return haveDcc || frag.active; }
-        // SCH/F carrying the rest of a fragmented message is scrambled with that message's source
+        // DMO colour code for descrambling. SCH/F carrying the rest of a fragmented message uses that message's source.
         uint32_t scrambling(bool schF = false) const;
         bool traffic() const { return inTraffic; }
         bool callEncrypted() const;
