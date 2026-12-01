@@ -32,7 +32,12 @@ namespace tetra {
         return buf;
     }
 
-    Decoder::Decoder(Model& model) : m(model), proto(model), dmoProto(model) {}
+    Decoder::Decoder(Model& model) : m(model), proto(model), dmoProto(model) { proto.setCipher(&cipher); }
+
+    bool Decoder::setCipher(Ksg ksg, const std::string& keyHex) {
+        std::lock_guard<std::mutex> lck(m.mtx);
+        return cipher.setKey(ksg, keyHex);
+    }
 
     void Decoder::reset() {
         demod.reset();
@@ -185,9 +190,11 @@ namespace tetra {
 
     void Decoder::handleSlot(const soft_t* s, Burst b, std::vector<float>& audio) {
         std::lock_guard<std::mutex> lck(m.mtx);
+        int prevMn = time.mn;
         if (!justSynced) { time.advance(); }
         justSynced = false;
         slotCounter++;
+        if (m.cell.hasHyperframe && prevMn == 60 && time.mn == 1) { m.cell.hyperframe = (m.cell.hyperframe + 1) & 0xFFFF; }
         m.now = time;
         m.stats.slots++;
         int ts = time.tn - 1;
@@ -273,7 +280,7 @@ namespace tetra {
         if (second) {
             ok2 = decodeControl(SCH_HD_P, s + 282, colour, t1);
             (ok2 ? m.stats.crcOk[1] : m.stats.crcFail[1])++;
-            if (ok2) { r2 = proto.macBlock(t1, 124, traffic ? Lchan::STCH : Lchan::SCH_HD, time); }
+            if (ok2) { r2 = proto.macBlock(t1, 124, traffic ? Lchan::STCH : Lchan::SCH_HD, time, 2); }
         }
         SlotKind k;
         if (traffic) { k = SlotKind::Stolen; }
@@ -298,6 +305,11 @@ namespace tetra {
         uint8_t codec[274];
         bool ok = decodeSpeech(full, scr, codec);
         (ok ? m.stats.crcOk[3] : m.stats.crcFail[3])++;
+        bool decrypted = false;
+        if (enc && cipher.active() && m.cell.haveSysinfo && m.cell.hasHyperframe) {
+            cipher.decryptVoice(codec, time.tn, time.fn, time.mn, m.cell.hyperframe, m.cell.mainCarrier, m.cell.la, m.cell.colourCode);
+            decrypted = true;
+        }
         if (onSpeech) { onSpeech(tn, codec, ok); }
         if (ok) {
             lastGoodVoice[tn - 1] = slotCounter;
@@ -311,7 +323,7 @@ namespace tetra {
             call->lastSeen = std::chrono::system_clock::now();
         }
         int sel = pickAudioTs();
-        bool playing = sel == tn && !enc;
+        bool playing = sel == tn && (!enc || decrypted);
         if (playing) {
             float pcm[480];
             voice.decode(codec, !ok, pcm);

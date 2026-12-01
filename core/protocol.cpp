@@ -145,7 +145,7 @@ namespace tetra {
         return n[t & 7];
     }
 
-    BlockResult Protocol::macBlock(const uint8_t* bits, int len, Lchan lc, const TdmaTime& t) {
+    BlockResult Protocol::macBlock(const uint8_t* bits, int len, Lchan lc, const TdmaTime& t, int blk) {
         BlockResult r;
         int tsIdx = t.tn - 1;
         int pos = 0;
@@ -167,6 +167,7 @@ namespace tetra {
                 ctx.t = t;
                 ctx.addrType = addrType;
                 ctx.enc = enc;
+                ctx.blk = blk;
                 uint16_t ev = 0;
                 switch (addrType) {
                 case 1: case 3: case 4:
@@ -290,6 +291,7 @@ namespace tetra {
             bool fill = br.bit();
             SduCtx ctx;
             ctx.t = t;
+            ctx.blk = blk;
             ctx.enc = (int)br.get(2);
             uint16_t ev = (uint16_t)br.get(10);
             ctx.addrType = 2;
@@ -373,7 +375,17 @@ namespace tetra {
 
     void Protocol::deliver(const uint8_t* b, int len, const SduCtx& ctx) {
         if (ctx.enc) {
-            m.addLog(Layer::Mac, ctx.ssi, fmt("Encrypted TM-SDU (%d bits) to %s, encryption mode %d", len, fmtSsi(ctx.ssi).c_str(), ctx.enc));
+            auto& c = m.cell;
+            bool haveParams = c.haveSysinfo && c.hasHyperframe;
+            if (cipher && cipher->active() && haveParams) {
+                std::vector<uint8_t> sdu(b, b + len);
+                int skip = ctx.blk == 2 ? 216 : 0;
+                cipher->decryptSdu(sdu.data(), len, ctx.t.tn, ctx.t.fn, ctx.t.mn, c.hyperframe, c.mainCarrier, c.la, c.colourCode, skip);
+                llc(sdu.data(), len, ctx);
+                return;
+            }
+            const char* why = !cipher || !cipher->active() ? "no key set" : "no hyperframe/SYSINFO yet";
+            m.addLog(Layer::Mac, ctx.ssi, fmt("Encrypted TM-SDU (%d bits) to %s, mode %d, not decrypted (%s)", len, fmtSsi(ctx.ssi).c_str(), ctx.enc, why));
             return;
         }
         llc(b, len, ctx);

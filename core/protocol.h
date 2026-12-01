@@ -2,6 +2,7 @@
 // Every call expects Model::mtx to be held by the caller.
 #pragma once
 #include "bits.h"
+#include "crypto.h"
 #include "model.h"
 #include <map>
 
@@ -39,7 +40,9 @@ namespace tetra {
         // BSCH: MAC-SYNC + D-MLE-SYNC. Fills the slot time; updates the cell info.
         void bsch(const uint8_t* b60, TdmaTime& t);
         AachInfo aach(uint16_t v, const TdmaTime& t);
-        BlockResult macBlock(const uint8_t* bits, int len, Lchan lc, const TdmaTime& t);
+        // blk: 1 = full slot or first half-slot block, 2 = second half-slot block (for the keystream offset)
+        BlockResult macBlock(const uint8_t* bits, int len, Lchan lc, const TdmaTime& t, int blk = 1);
+        void setCipher(const Cipher* c) { cipher = c; }
         void reset();
 
     private:
@@ -50,6 +53,7 @@ namespace tetra {
             uint32_t ssi = 0;
             int addrType = 0;
             int enc = 0;
+            int blk = 1;
             ChanAlloc ca;
         };
         struct Frag {
@@ -58,6 +62,7 @@ namespace tetra {
             SduCtx ctx;
         };
         Frag frag[4];
+        const Cipher* cipher = nullptr;
         std::map<uint16_t, uint32_t> eventLabels;
 
         void sysinfo(BitReader& br, const TdmaTime& t);

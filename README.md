@@ -20,7 +20,8 @@ but SDR++ itself.
 - **Calls**: who called whom, group or individual, timeslot, current talker, duration, how the call ended.
 - **SDS**: status messages, text messages (GSM 7-bit, Latin-1, UCS-2), location (LIP) and raw data.
 - **Log**: every decoded MAC, LLC, MLE, MM, CMCE, SDS and SNDCP message, with layer filters and search.
-- **Audio**: speech from the timeslot you choose (Auto, TS1 to TS4, Off). Encrypted calls are marked, not played.
+- **Audio**: speech from the timeslot you choose (Auto, TS1 to TS4, Off).
+- **Decryption**: TEA1/TEA3 with a static cipher key (SCK) you enter, for a network whose key you hold (e.g. your own).
 - **Signal**: modulation error ratio, frequency offset, per-channel CRC statistics.
 
 ## Using it
@@ -31,6 +32,14 @@ but SDR++ itself.
 3. Tick **Monitor window** for the full view. In TMO, **Audio from** selects the timeslot you hear.
 
 Clicks on the monitor window stay in the window; the waterfall behind it is not tuned.
+
+### Decrypting your own network
+
+If you hold the static cipher key for the network (for example your own base station), set **Decrypt** to TEA1 or
+TEA3 and enter the 80-bit SCK as 20 hex digits. Encrypted control messages and voice on that network then decode.
+The effective key is derived from the SCK with the cell's carrier number, location area and colour code (TB5), and the
+keystream from the TDMA time and hyperframe, all of which the module already recovers from the broadcast. TEA2 and
+authentication-derived keys (CCK/DCK/GCK) are not handled; fragmented encrypted messages are shown as encrypted.
 
 ## How it works
 
@@ -172,7 +181,7 @@ build/tetra_cli [--dmo] [--audio N] [--speech-out f.ser] [--traffic-out f.txt] <
 
 ## Not decoded
 
-- Encrypted traffic (TEA): marked as encrypted, not decrypted.
+- Encrypted traffic with TEA2, or with derived keys (CCK/DCK/GCK): only a static SCK with TEA1/TEA3 is supported.
 - The uplink (radios to base station).
 - TEDS (TETRA high-speed data) and the advanced link (AL) of the LLC.
 - DMO through a gateway (DM-GATE).
@@ -182,3 +191,4 @@ build/tetra_cli [--dmo] [--audio N] [--speech-out f.ser] [--traffic-out f.txt] <
 - The speech channel coding tables in `core/speech_tables.h` (bit classes, puncturing, CRC sets) are data from the
   ETSI EN 300 395-2 reference implementation.
 - The ACELP codebook tables in `core/acelp_tables.h` are data from the ETSI EN 300 395-2 reference implementation.
+- The TEA1/TEA3 tables in `core/crypto_tables.h` are data from the published cipher descriptions (Midnight Blue B.V., 2023).

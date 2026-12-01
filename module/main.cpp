@@ -9,6 +9,7 @@
 #include <dsp/processor.h>
 #include <dsp/multirate/rational_resampler.h>
 #include <algorithm>
+#include <cstring>
 #include "../core/decoder.h"
 #include "ui.h"
 
@@ -55,10 +56,17 @@ public:
             config.conf[name]["dmo"] = false;
             config.conf[name]["audio"] = 0;
             config.conf[name]["window"] = true;
+            config.conf[name]["ksg"] = 0;
+            config.conf[name]["sck"] = "";
         }
         ui.dmo = config.conf[name]["dmo"];
         ui.audioMode = config.conf[name]["audio"];
         ui.showWindow = config.conf[name]["window"];
+        if (config.conf[name].contains("ksg")) { ui.ksg = config.conf[name]["ksg"]; }
+        if (config.conf[name].contains("sck")) {
+            std::string sck = config.conf[name]["sck"];
+            strncpy(ui.sckHex, sck.c_str(), sizeof(ui.sckHex) - 1);
+        }
         config.release(true);
         decoder.setDmo(ui.dmo);
         decoder.setAudioMode(ui.audioMode);
@@ -155,6 +163,8 @@ private:
         config.conf[name]["dmo"] = ui.dmo;
         config.conf[name]["audio"] = ui.audioMode;
         config.conf[name]["window"] = ui.showWindow;
+        config.conf[name]["ksg"] = ui.ksg;
+        config.conf[name]["sck"] = std::string(ui.sckHex);
         config.release(true);
     }
 

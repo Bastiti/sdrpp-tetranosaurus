@@ -10,6 +10,7 @@ mkdir -p "$WORK"
 
 ./build.sh
 build/test_coding
+build/test_crypto
 
 if [ ! -x "$WORK/libtetra-build/tetra_gen" ] || [ ! -x "$WORK/libtetra-build/tetra_tmo_gen" ]; then
     [ -d "$WORK/libtetra" ] || git clone -q "$LIBTETRA_REPO" "$WORK/libtetra"

@@ -3,6 +3,7 @@
 #include "demod.h"
 #include "dmo_protocol.h"
 #include "model.h"
+#include "crypto.h"
 #include "protocol.h"
 #include "voice.h"
 #include <atomic>
@@ -24,6 +25,9 @@ namespace tetra {
         void setDmo(bool on) { wantDmo = on; }
         bool isDmo() const { return dmo; }
         int getAudioMode() const { return audioMode; }
+        // Air interface decryption with a static cipher key (SCK). Returns false if the key is malformed.
+        bool setCipher(Ksg ksg, const std::string& keyHex);
+        Ksg cipherAlgorithm() const { return cipher.algorithm(); }
 
         Demod demod;
         // Optional hook for every decoded TCH/S slot: timeslot, 274 codec-order bits, class-2 CRC result
@@ -41,6 +45,7 @@ namespace tetra {
         std::atomic<bool> wantDmo{ false };
         int idleSlots = 0;
         Voice voice;
+        Cipher cipher;
 
         std::vector<soft_t> bits;
         std::vector<soft_t> scratch;

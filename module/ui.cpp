@@ -112,6 +112,11 @@ void TetraUi::constellation(float size) {
     ImGui::Dummy(ImVec2(size, size));
 }
 
+bool TetraUi::applyCipher() {
+    tetra::Ksg k = ksg == 1 ? tetra::Ksg::TEA1 : ksg == 2 ? tetra::Ksg::TEA3 : tetra::Ksg::Off;
+    return dec.setCipher(k, sckHex);
+}
+
 bool TetraUi::drawMenu() {
     bool changed = false;
     float w = ImGui::GetContentRegionAvail().x;
@@ -164,6 +169,25 @@ bool TetraUi::drawMenu() {
             if (m.audioTs) { ImGui::TextColored(AMBER, "Playing timeslot %d", m.audioTs); }
             else { ImGui::TextColored(DIM, "No speech on any timeslot"); }
         }
+    }
+
+    ImGui::Spacing();
+    ImGui::LeftLabel("Decrypt");
+    ImGui::FillWidth();
+    if (ImGui::Combo(("##ksg_" + name).c_str(), &ksg, "Off\0TEA1\0TEA3\0")) {
+        applyCipher();
+        changed = true;
+    }
+    if (ksg != 0) {
+        ImGui::LeftLabel("Key");
+        ImGui::FillWidth();
+        ImGuiInputTextFlags f = ImGuiInputTextFlags_CharsHexadecimal | ImGuiInputTextFlags_CharsUppercase;
+        if (ImGui::InputTextWithHint(("##sck_" + name).c_str(), "SCK, 20 hex digits", sckHex, sizeof(sckHex), f)) {
+            applyCipher();
+            changed = true;
+        }
+        if (dec.cipherAlgorithm() != tetra::Ksg::Off) { ImGui::TextColored(GOOD, "Key loaded (%s)", ksg == 1 ? "TEA1" : "TEA3"); }
+        else { ImGui::TextColored(DIM, "Enter the 80-bit static cipher key"); }
     }
     return changed;
 }
