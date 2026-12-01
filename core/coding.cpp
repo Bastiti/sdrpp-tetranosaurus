@@ -20,9 +20,9 @@ namespace tetra {
         }
 
         inline int popcount(uint32_t v) {
-            int n = 0;
-            for (; v; v &= v - 1) { n++; }
-            return n;
+            v = v - ((v >> 1) & 0x55555555u);
+            v = (v & 0x33333333u) + ((v >> 2) & 0x33333333u);
+            return (int)((((v + (v >> 4)) & 0x0F0F0F0Fu) * 0x01010101u) >> 24);
         }
 
         // ---- Scrambling sequence ----
@@ -296,9 +296,14 @@ namespace tetra {
         scramble(colour, t, 30);
         uint32_t rx = 0;
         for (int i = 0; i < 30; i++) { rx = (rx << 1) | (t[i] > 0 ? 1u : 0u); }
+        // An error-free word (the usual case) needs no search
+        if (book[rx >> 16] == rx) {
+            if (dist) { *dist = 0; }
+            return (uint16_t)(rx >> 16);
+        }
         int best = 31;
         uint16_t pdu = 0;
-        for (int m = 0; m < (1 << 14) && best > 0; m++) {
+        for (int m = 0; m < (1 << 14) && best > 1; m++) {
             int d = popcount(book[m] ^ rx);
             if (d < best) {
                 best = d;

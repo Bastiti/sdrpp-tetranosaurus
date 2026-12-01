@@ -38,7 +38,8 @@ namespace tetra {
     }
 
     void Demod::reset() {
-        for (auto& v : firBuf) { v = 0.0f; }
+        for (auto& v : firI) { v = 0.0f; }
+        for (auto& v : firQ) { v = 0.0f; }
         for (auto& v : hist) { v = 0.0f; }
         firPos = 0;
         nSamples = 0;
@@ -52,10 +53,13 @@ namespace tetra {
         errAvg = 0.5f;
         acqAcc = 0.0f;
         acqCount = 0;
+        rot = rotStep = 1.0f;
+        rotOmega = 0;
+        rotCount = 0;
         fastPow = 0.0f;
         noiseFloor = 1e-6f;
         freqHz = 0;
-        mer = 0;
+        merErr = 1.0f;
     }
 
     cf Demod::interp(double t) const {
@@ -85,10 +89,18 @@ namespace tetra {
                 active = true;
             }
 
-            cf x = in[k] * cf((float)std::cos(phase), (float)-std::sin(phase));
-            phase += omega;
-            if (phase > PI) { phase -= 2 * PI; }
-            else if (phase < -PI) { phase += 2 * PI; }
+            // Oscillator: one complex multiply per sample; the step is recomputed when the frequency loop moves,
+            // and the phasor is renormalised now and then so rounding can't change its amplitude
+            if (omega != rotOmega) {
+                rotStep = cf((float)std::cos(omega), (float)-std::sin(omega));
+                rotOmega = omega;
+            }
+            cf x = in[k] * rot;
+            rot *= rotStep;
+            if (++rotCount == 1024) {
+                rot /= std::abs(rot);
+                rotCount = 0;
+            }
 
             if (acquire && active) {
                 acqAcc += x * std::conj(lastIn);
@@ -101,10 +113,17 @@ namespace tetra {
             lastIn = x;
 
             firPos = (firPos + 1) % 41;
-            firBuf[firPos] = firBuf[firPos + 41] = x;
-            cf y = 0.0f;
-            const cf* w = &firBuf[firPos + 1];
-            for (int j = 0; j < 41; j++) { y += rrc[j] * w[j]; }
+            firI[firPos] = firI[firPos + 41] = x.real();
+            firQ[firPos] = firQ[firPos + 41] = x.imag();
+            // Real, symmetric taps: fold the two halves, filter I and Q separately (vectorisable)
+            const float* wi = &firI[firPos + 1];
+            const float* wq = &firQ[firPos + 1];
+            float yi = rrc[20] * wi[20], yq = rrc[20] * wq[20];
+            for (int j = 0; j < 20; j++) {
+                yi += rrc[j] * (wi[j] + wi[40 - j]);
+                yq += rrc[j] * (wq[j] + wq[40 - j]);
+            }
+            cf y(yi, yq);
 
             float py = std::norm(y);
             agcPow += ((bursty && py > agcPow) ? 0.02f : 0.0005f) * (py - agcPow);
@@ -148,7 +167,7 @@ namespace tetra {
 
         cf ideal((dn.real() >= 0 ? 1.0f : -1.0f) * 0.70710678f, (dn.imag() >= 0 ? 1.0f : -1.0f) * 0.70710678f);
         if (active) { errAvg += 0.003f * (std::norm(dn - ideal) - errAvg); }
-        mer = -10.0f * std::log10(errAvg + 1e-6f);
+        merErr = errAvg;
 
         float s1 = -dn.imag() * 90.0f;
         float s2 = -dn.real() * 90.0f;
@@ -169,6 +188,8 @@ namespace tetra {
         scopeSym[scopePos] = y * rot / std::max(ampAvg, 1e-6f);
         scopePos = (scopePos + 1) % SCOPE_LEN;
     }
+
+    float Demod::merDb() const { return -10.0f * std::log10(merErr.load() + 1e-6f); }
 
     void Demod::copyScope(std::vector<cf>& dst, bool differential) {
         std::lock_guard<std::mutex> lck(scopeMtx);

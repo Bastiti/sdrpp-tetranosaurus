@@ -31,7 +31,7 @@ namespace tetra {
         bool inverted() const { return invert; }
 
         float freqOffsetHz() const { return freqHz.load(); }
-        float merDb() const { return mer.load(); }
+        float merDb() const;
         float levelDb() const { return level.load(); }
         // Recent symbols for display. Default: the pi/4-DQPSK constellation (8 points, carrier phase removed);
         // differential = y[k] * conj(y[k-1]) (4 points), which is what the bit decisions use.
@@ -39,7 +39,8 @@ namespace tetra {
 
     private:
         float rrc[41];
-        cf firBuf[82];
+        // Delay line as separate I and Q arrays, each written twice so the window is always contiguous
+        float firI[82], firQ[82];
         int firPos = 0;
 
         cf hist[64];
@@ -50,6 +51,9 @@ namespace tetra {
         cf prevStrobe = 0.0f;
 
         double phase = 0, omega = 0;
+        cf rot = 1.0f, rotStep = 1.0f; // oscillator e^{-j phase}, advanced by multiplication
+        double rotOmega = 0;
+        int rotCount = 0;
         float agcPow = 1.0f, inPow = 1e-6f;
         float dAvg = 1.0f, errAvg = 0.1f;
         cf acqAcc = 0.0f;
@@ -61,7 +65,7 @@ namespace tetra {
         bool active = true;
         float fastPow = 0.0f, noiseFloor = 1e-6f;
 
-        std::atomic<float> freqHz{ 0 }, mer{ 0 }, level{ -100 };
+        std::atomic<float> freqHz{ 0 }, merErr{ 1.0f }, level{ -100 };
         std::mutex scopeMtx;
         cf scope[SCOPE_LEN];
         cf scopeSym[SCOPE_LEN];
