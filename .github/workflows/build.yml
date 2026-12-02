@@ -10,6 +10,9 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+      # Tests build with ENABLE_ETSI_ACELP=ON (the build.sh default): the ETSI ACELP tables are
+      # fetched into build/generated/ and the in-house decoder is checked bit-exact against the
+      # reference. Nothing from this job is uploaded, so no ETSI data leaves CI.
       - name: Unit and end-to-end tests (signals from libtetra's generators)
         run: tests/run_tests.sh
 
@@ -41,7 +44,9 @@ jobs:
           cp -r core module CMakeLists.txt sdrpp/decoder_modules/tetranosaurus/
           printf '\nadd_subdirectory("decoder_modules/tetranosaurus")\n' >> sdrpp/CMakeLists.txt
           OPTS=$(grep -oE 'option\(OPT_BUILD_[A-Z0-9_]+' sdrpp/CMakeLists.txt | sed 's/option(/-D/; s/$/=OFF/' | sort -u)
-          cmake -S sdrpp -B sdrpp/build -DCMAKE_BUILD_TYPE=Release -DCMAKE_POLICY_VERSION_MINIMUM=3.5 $OPTS
+          # Public artifact: built with ENABLE_ETSI_ACELP=OFF so the uploaded .so carries no ETSI
+          # tables. Users who want speech build locally, which fetches the tables (see README).
+          cmake -S sdrpp -B sdrpp/build -DCMAKE_BUILD_TYPE=Release -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DENABLE_ETSI_ACELP=OFF $OPTS
           cmake --build sdrpp/build --target tetranosaurus -j"$(nproc)"
           echo "SDRPP_COMMIT=${SHA:0:7}" >> "$GITHUB_ENV"
       - uses: actions/upload-artifact@v4
@@ -68,7 +73,8 @@ jobs:
           $env:GITHUB_TOKEN = '${{ github.token }}'
           $env:VCPKG_DEFAULT_BINARY_CACHE = "$env:RUNNER_TEMP\vcpkg-bin"
           New-Item -ItemType Directory -Force -Path $env:VCPKG_DEFAULT_BINARY_CACHE | Out-Null
-          ./windows/build.ps1 -WorkDir "$env:RUNNER_TEMP\tm" -OutDir "$env:GITHUB_WORKSPACE\dist"
+          # Public artifact: -EnableEtsiAcelp $false so the uploaded .dll carries no ETSI tables.
+          ./windows/build.ps1 -WorkDir "$env:RUNNER_TEMP\tm" -OutDir "$env:GITHUB_WORKSPACE\dist" -EnableEtsiAcelp $false
       - uses: actions/upload-artifact@v4
         with:
           name: tetranosaurus-windows-x64

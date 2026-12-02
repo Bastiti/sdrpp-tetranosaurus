@@ -22,11 +22,16 @@
 .PARAMETER SdrppDir
     Copy the DLL into this existing SDR++ folder instead of downloading the nightly. It must be the CURRENT nightly
     build: a DLL built for one SDR++ version crashes any other version (SDR++ has no plugin ABI check).
+
+.PARAMETER EnableEtsiAcelp
+    Fetch the ETSI EN 300 395-2 ACELP tables at build time and decode speech (default: $true, needs Python and
+    internet). Pass -EnableEtsiAcelp $false for an audio-free DLL that carries no ETSI tables.
 #>
 param(
     [string]$WorkDir = (Join-Path $env:LOCALAPPDATA 'tetranosaurus-build'),
     [string]$OutDir = '',
-    [string]$SdrppDir = ''
+    [string]$SdrppDir = '',
+    [bool]$EnableEtsiAcelp = $true
 )
 
 $ErrorActionPreference = 'Stop'
@@ -67,6 +72,7 @@ if (-not $vs) {
     exit 1
 }
 Write-Host "Visual Studio: $vs"
+if ($EnableEtsiAcelp) { Require python 'Python.Python.3.12' }
 New-Item -ItemType Directory -Force -Path $WorkDir | Out-Null
 
 # ---- 2. Libraries used by the SDR++ core ----
@@ -129,6 +135,7 @@ New-Item -ItemType Directory -Force -Path $mod | Out-Null
 Copy-Item -Recurse -Force (Join-Path $Repo 'core') $mod
 Copy-Item -Recurse -Force (Join-Path $Repo 'module') $mod
 Copy-Item -Force (Join-Path $Repo 'CMakeLists.txt') $mod
+if ($EnableEtsiAcelp) { Copy-Item -Recurse -Force (Join-Path $Repo 'scripts') $mod }
 Add-Content -Path (Join-Path $src 'CMakeLists.txt') -Value "`nadd_subdirectory(`"decoder_modules/tetranosaurus`")"
 
 # Only the core and our module are needed: switch every optional SDR++ module off so no
@@ -141,8 +148,9 @@ $build = Join-Path $WorkDir 'build'
 if (Test-Path $build) { Remove-Item -Recurse -Force $build }
 # CMAKE_POLICY_VERSION_MINIMUM: SDR++'s bundled libcorrect asks for a CMake version that CMake 4 no longer accepts
 # Disable constexpr std::mutex construction to support the older msvcp140.dll used by some SDR++ builds.
+$acelpOpt = if ($EnableEtsiAcelp) { '-DENABLE_ETSI_ACELP=ON' } else { '-DENABLE_ETSI_ACELP=OFF' }
 Run cmake (@('-S', $src, '-B', $build, '-A', 'x64', "-DCMAKE_TOOLCHAIN_FILE=$vcpkg\scripts\buildsystems\vcpkg.cmake",
-             '-DCMAKE_POLICY_VERSION_MINIMUM=3.5',
+             '-DCMAKE_POLICY_VERSION_MINIMUM=3.5', $acelpOpt,
              '-DCMAKE_CXX_FLAGS=/D_DISABLE_CONSTEXPR_MUTEX_CONSTRUCTOR') + $opts)
 
 Step 'Build tetranosaurus'
