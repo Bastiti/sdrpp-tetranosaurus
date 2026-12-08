@@ -107,4 +107,4 @@ jobs:
           $env:GITHUB_TOKEN = '${{ github.token }}'
           $env:VCPKG_DEFAULT_BINARY_CACHE = "$env:RUNNER_TEMP\vcpkg-bin"
           New-Item -ItemType Directory -Force -Path $env:VCPKG_DEFAULT_BINARY_CACHE | Out-Null
-          ./windows/build.ps1 -WorkDir "$env:RUNNER_TEMP\tm" -OutDir "$env:RUNNER_TEMP\dist-ambe" -EnableEtsiAcelp $false -EnableAmbe $true
+          ./windows/build.ps1 -WorkDir "$env:RUNNER_TEMP\tm" -OutDir "$env:RUNNER_TEMP\dist-ambe" -EnableEtsiAcelp $false -EnableAmbe

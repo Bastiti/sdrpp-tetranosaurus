@@ -155,7 +155,7 @@ only) and internet access.
 These modes use DVSI vocoders (AMBE, AMBE+2, IMBE) that have no open specification. Their speech is decoded by
 [mbelib](https://github.com/szechyjs/mbelib), a reverse-engineered third-party library (ISC licence; read the patent
 notice in its README before enabling it where you live). It is off by default. Configure the module with
-`-DENABLE_AMBE=ON` (on Windows: `windows\build.ps1 -EnableAmbe $true`; for the command-line decoders:
+`-DENABLE_AMBE=ON` (on Windows: `powershell -ExecutionPolicy Bypass -File windows\build.ps1 -EnableAmbe`; for the command-line decoders:
 `ENABLE_AMBE=ON ./build.sh`) and it is fetched at a pinned commit and compiled in. Without it the modes decode everything except the speech, and the menu says so.
 
 ### Windows 10/11

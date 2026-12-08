@@ -28,16 +28,17 @@
     internet). Pass -EnableEtsiAcelp $false for an audio-free DLL that carries no ETSI tables.
 
 .PARAMETER EnableAmbe
-    Also decode DMR, YSF and D-STAR speech (default: $false). Pass -EnableAmbe $true to fetch mbelib, a
-    reverse-engineered third-party vocoder library, at a pinned commit and compile it into the DLL. Without it those
-    modes decode everything except the speech.
+    Also decode DMR, YSF and D-STAR speech (a flag, off unless given). -EnableAmbe fetches mbelib, a
+    reverse-engineered third-party vocoder library, at a pinned commit and compiles it into the DLL. Without it those
+    modes decode everything except the speech. A flag also works through "powershell -File", which passes every
+    argument as text (so a true/false parameter there would reject "$true").
 #>
 param(
     [string]$WorkDir = (Join-Path $env:LOCALAPPDATA 'tetranosaurus-build'),
     [string]$OutDir = '',
     [string]$SdrppDir = '',
     [bool]$EnableEtsiAcelp = $true,
-    [bool]$EnableAmbe = $false
+    [switch]$EnableAmbe
 )
 
 $ErrorActionPreference = 'Stop'
