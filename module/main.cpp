@@ -26,7 +26,7 @@ SDRPP_MOD_INFO{
 
 ConfigManager config;
 
-// Modes in menu order; TMO and DMO both run the TETRA decoder
+// Decoder modes (saved in the config); TMO and DMO both run the TETRA decoder and share one menu entry
 enum { MODE_TMO, MODE_DMO, MODE_DMR, MODE_YSF, MODE_DSTAR, MODE_COUNT };
 static bool isTetra(int m) { return m == MODE_TMO || m == MODE_DMO; }
 static dv::Mode dvMode(int m) { return m == MODE_DMR ? dv::Mode::DMR : m == MODE_YSF ? dv::Mode::YSF : dv::Mode::DSTAR; }
@@ -160,19 +160,28 @@ private:
         auto* _this = (TetranosaurusModule*)ctx;
         if (!_this->enabled) { style::beginDisabled(); }
         bool changed = _this->drawModeSelector();
-        changed |= isTetra(_this->mode) ? _this->ui.drawMenu() : _this->dvUi.drawMenu();
+        if (isTetra(_this->mode)) {
+            changed |= _this->ui.drawMenu();
+            _this->mode = _this->ui.dmo ? MODE_DMO : MODE_TMO;   // TMO/DMO is picked in the TETRA panel
+        }
+        else { changed |= _this->dvUi.drawMenu(); }
         if (changed) { _this->saveConfig(); }
         if (!_this->enabled) { style::endDisabled(); }
     }
 
-    // Mode radio buttons in columns, like SDR++'s own demodulator selector, plus the window toggle
+    // System radio buttons in columns, like SDR++'s own demodulator selector, plus the window toggle.
+    // TETRA returns to whichever of TMO/DMO was used last.
     bool drawModeSelector() {
-        static const char* names[MODE_COUNT] = { "TMO", "DMO", "DMR", "YSF", "D-STAR" };
+        static const char* names[4] = { "TETRA", "DMR", "YSF", "D-STAR" };
+        static const int modes[4] = { MODE_TMO, MODE_DMR, MODE_YSF, MODE_DSTAR };
         int sel = mode;
-        ImGui::Columns(3, ("TetranosaurusModes##" + name).c_str(), false);
-        for (int i = 0; i < MODE_COUNT; i++) {
-            if (ImGui::RadioButton((std::string(names[i]) + "##mode_" + name).c_str(), mode == i)) { sel = i; }
-            if (i == MODE_DMO || i == MODE_YSF) { ImGui::NextColumn(); }
+        ImGui::Columns(2, ("TetranosaurusModes##" + name).c_str(), false);   // two per row: fits the default menu width
+        for (int i = 0; i < 4; i++) {
+            bool on = i == 0 ? isTetra(mode) : mode == modes[i];
+            if (ImGui::RadioButton((std::string(names[i]) + "##mode_" + name).c_str(), on) && !on) {
+                sel = i == 0 ? (ui.dmo ? MODE_DMO : MODE_TMO) : modes[i];
+            }
+            ImGui::NextColumn();
         }
         ImGui::Columns(1, ("EndTetranosaurusModes##" + name).c_str(), false);
         bool changed = ImGui::Checkbox(("Monitor window##" + name).c_str(), &ui.showWindow);
@@ -188,8 +197,10 @@ private:
         bool retune = isTetra(m) != isTetra(mode);
         if (enabled) { block.stop(); }
         mode = m;
-        ui.dmo = mode == MODE_DMO;
-        decoder.setDmo(ui.dmo);
+        if (isTetra(mode)) {
+            ui.dmo = mode == MODE_DMO;
+            decoder.setDmo(ui.dmo);
+        }
         if (!isTetra(mode)) {
             dvDecoder.setMode(dvMode(mode));
             dvUi.applyAudio();

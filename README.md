@@ -32,7 +32,8 @@ build in (see [Building](#dmr-ysf-and-d-star-speech-mbelib)).
 ## Using it
 
 1. In SDR++ open **Module Manager**, pick `tetranosaurus`, give it a name and press **+**.
-2. In its menu choose the mode (**TMO**, **DMO**, **DMR**, **YSF** or **D-STAR**) and put the VFO on the carrier.
+2. In its menu choose the system (**TETRA**, **DMR**, **YSF** or **D-STAR**; for TETRA, then **TMO** or **DMO**) and
+   put the VFO on the carrier.
    The VFO is 25 kHz wide for TETRA and 12.5 kHz for the others; the digital-voice modes tolerate about 2 kHz of
    mistuning, and the menu shows the measured offset. With an RTL-SDR, tune the centre a little off the carrier so
    the DC spike stays outside the channel.
@@ -154,8 +155,8 @@ only) and internet access.
 These modes use DVSI vocoders (AMBE, AMBE+2, IMBE) that have no open specification. Their speech is decoded by
 [mbelib](https://github.com/szechyjs/mbelib), a reverse-engineered third-party library (ISC licence; read the patent
 notice in its README before enabling it where you live). It is off by default. Configure the module with
-`-DENABLE_AMBE=ON` (or run `ENABLE_AMBE=ON ./build.sh` for the command-line decoders) and it is fetched at a pinned
-commit and compiled in. Without it the modes decode everything except the speech, and the menu says so.
+`-DENABLE_AMBE=ON` (on Windows: `windows\build.ps1 -EnableAmbe $true`; for the command-line decoders:
+`ENABLE_AMBE=ON ./build.sh`) and it is fetched at a pinned commit and compiled in. Without it the modes decode everything except the speech, and the menu says so.
 
 ### Windows 10/11
 

@@ -121,6 +121,10 @@ bool TetraUi::drawMenu() {
     bool changed = false;
     float w = ImGui::GetContentRegionAvail().x;
 
+    if (ImGui::RadioButton(("TMO##tetra_" + name).c_str(), !dmo) && dmo) { dmo = false; changed = true; }
+    ImGui::SameLine();
+    if (ImGui::RadioButton(("DMO##tetra_" + name).c_str(), dmo) && !dmo) { dmo = true; changed = true; }
+
     {
         std::lock_guard<std::mutex> lck(m.mtx);
         if (!m.locked) {
