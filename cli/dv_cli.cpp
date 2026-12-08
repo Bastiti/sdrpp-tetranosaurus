@@ -53,7 +53,7 @@ int main(int argc, char** argv) {
     for (auto& h : model.heard) {
         printf("heard: %s%s%s -> %s  %s%s%s  %d frames (%d corrected)%s\n", h.slot ? ("slot " + std::to_string(h.slot) + "  ").c_str() : "",
             h.from.empty() ? "?" : h.from.c_str(), "", h.to.empty() ? "?" : h.to.c_str(), h.kind.c_str(),
-            h.via.empty() ? "" : ("  via " + h.via).c_str(), h.text.empty() ? "" : ("  \"" + h.text + "\"").c_str(),
+            h.via.empty() ? "" : ((md == dv::Mode::YSF ? "  ID " : "  via ") + h.via).c_str(), h.text.empty() ? "" : ("  \"" + h.text + "\"").c_str(),
             h.frames, h.fecFrames, h.encrypted ? "  encrypted" : "");
     }
     return 0;
