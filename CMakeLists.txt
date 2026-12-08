@@ -45,6 +45,32 @@ else ()
     target_compile_definitions(tetranosaurus PRIVATE TETRA_NO_ACELP)
 endif ()
 
+# DMR, YSF and D-STAR speech uses DVSI vocoders that have no open specification. mbelib decodes
+# them, but it is reverse-engineered third-party code, so it is opt-in: with ENABLE_AMBE=ON it is
+# fetched at a pinned commit at configure time and compiled into the plugin. OFF (the default)
+# still decodes those modes (sync, calls, callsigns, talkgroups) with silent audio.
+option(ENABLE_AMBE "Fetch mbelib at configure time and decode DMR/YSF/D-STAR speech" OFF)
+if (ENABLE_AMBE)
+    find_package(Git REQUIRED)
+    set(MBELIB_DIR "${CMAKE_BINARY_DIR}/mbelib-src")
+    if (NOT EXISTS "${MBELIB_DIR}/mbelib.c")
+        message(STATUS "Fetching mbelib -> ${MBELIB_DIR}")
+        execute_process(COMMAND "${GIT_EXECUTABLE}" clone -q https://github.com/szechyjs/mbelib "${MBELIB_DIR}" RESULT_VARIABLE _mbe_rc)
+        if (NOT _mbe_rc EQUAL 0)
+            message(FATAL_ERROR "Failed to fetch mbelib; configure with -DENABLE_AMBE=OFF to build without DV speech.")
+        endif ()
+    endif ()
+    execute_process(COMMAND "${GIT_EXECUTABLE}" -C "${MBELIB_DIR}" checkout -q 9a04ed5)
+    add_library(tetranosaurus_mbelib OBJECT
+        "${MBELIB_DIR}/mbelib.c" "${MBELIB_DIR}/ecc.c" "${MBELIB_DIR}/ambe3600x2400.c"
+        "${MBELIB_DIR}/ambe3600x2450.c" "${MBELIB_DIR}/imbe7200x4400.c" "${MBELIB_DIR}/imbe7100x4400.c")
+    set_target_properties(tetranosaurus_mbelib PROPERTIES POSITION_INDEPENDENT_CODE ON)
+    target_link_libraries(tetranosaurus PRIVATE tetranosaurus_mbelib)
+    # only the codec wrapper includes mbelib (whose own config.h would shadow SDR++'s)
+    set_property(SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/core/dvcodec.cpp" APPEND PROPERTY INCLUDE_DIRECTORIES "${MBELIB_DIR}")
+    target_compile_definitions(tetranosaurus PRIVATE DV_AMBE)
+endif ()
+
 if (MSVC)
     # _DISABLE_CONSTEXPR_MUTEX_CONSTRUCTOR: VS 2022 17.10+ builds crash on std::mutex when an older msvcp140.dll is loaded
     target_compile_definitions(tetranosaurus PRIVATE NOMINMAX _USE_MATH_DEFINES _CRT_SECURE_NO_WARNINGS _DISABLE_CONSTEXPR_MUTEX_CONSTRUCTOR)

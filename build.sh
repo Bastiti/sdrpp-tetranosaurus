@@ -38,4 +38,6 @@ if [ "${ENABLE_AMBE:-OFF}" = "ON" ]; then
     echo "built build/ysf_decode (YSF V/D1, V/D2, VW full-rate voice)"
     g++ -O2 -std=c++17 -Ibuild/mbelib-src cli/dstar_decode.cpp core/gmsk.cpp build/mbelib-src/libmbe.a -o build/dstar_decode
     echo "built build/dstar_decode (D-STAR DV voice, GMSK)"
+    g++ -O2 -std=c++17 -DDV_AMBE -Ibuild/mbelib-src cli/dv_cli.cpp core/dv.cpp core/dvcodec.cpp core/fsk4.cpp core/gmsk.cpp build/mbelib-src/libmbe.a -o build/dv_cli
+    echo "built build/dv_cli (the plugin's live DMR/YSF/D-STAR decoder, driven from a file)"
 fi

@@ -28,17 +28,6 @@ static const int FRAME = 480, SYNC_LEN = 20, FICH_LEN = 100;
 static const uint8_t SYNC_DIBITS[SYNC_LEN] = { 3,1,1,0,1,3,0,1,3,0,2,1,1,2,0,3,1,0,3,1 };
 static const int DIBIT_LEVEL[4] = { +1, +3, -1, -3 };
 
-// gr-ysf fr_vch_decoder (via dsd-fme): position of each IMBE bit within the 144-bit VCH
-static const uint8_t FR_INTERLEAVE[144] = {
-      0,   7,  12,  19,  24,  31,  36,  43,  48,  55,  60,  67,  72,  79,  84,  91,  96, 103, 108, 115, 120, 127, 132,
-    139,   1,   6,  13,  18,  25,  30,  37,  42,  49,  54,  61,  66,  73,  78,  85,  90,  97, 102, 109, 114, 121, 126,
-    133, 138,   2,   9,  14,  21,  26,  33,  38,  45,  50,  57,  62,  69,  74,  81,  86,  93,  98, 105, 110, 117, 122,
-    129, 134, 141,   3,   8,  15,  20,  27,  32,  39,  44,  51,  56,  63,  68,  75,  80,  87,  92,  99, 104, 111, 116,
-    123, 128, 135, 140,   4,  11,  16,  23,  28,  35,  40,  47,  52,  59,  64,
-     71,  76,  83,  88,  95, 100, 107, 112, 119, 124, 131, 136, 143,   5,  10,
-     17,  22,  29,  34,  41,  46,  53,  58,  65,  70,  77,  82,  89,  94, 101,
-    106, 113, 118, 125, 130, 137, 142 };
-
 // ---- FICH: K=5 rate-1/2 convolutional code (g1 = 1+D^3+D^4, g2 = 1+D+D^2+D^4), hard Viterbi ----
 static int viterbiK5(const uint8_t* in, int nOut, uint8_t* out) {
     const int INF = 1 << 28; int pm[16], npm[16]; std::vector<uint8_t> bp((size_t)nOut * 16);

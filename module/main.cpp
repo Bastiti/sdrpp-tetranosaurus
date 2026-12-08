@@ -1,4 +1,5 @@
-// Tetranosaurus: TETRA TMO/DMO decoder module for SDR++, wrapping the in-house decoder core.
+// Tetranosaurus: TETRA TMO/DMO, DMR, YSF and D-STAR decoder module for SDR++, wrapping the in-house
+// decoder cores (core/decoder for TETRA, core/dv for the digital-voice modes).
 #include <imgui.h>
 #include <config.h>
 #include <core.h>
@@ -11,29 +12,40 @@
 #include <algorithm>
 #include <cstring>
 #include "../core/decoder.h"
+#include "../core/dv.h"
+#include "dv_ui.h"
 #include "ui.h"
 
 SDRPP_MOD_INFO{
     /* Name:            */ "tetranosaurus",
-    /* Description:     */ "TETRA TMO/DMO decoder and network monitor (Tetranosaurus)",
+    /* Description:     */ "TETRA TMO/DMO, DMR, YSF and D-STAR decoder and monitor (Tetranosaurus)",
     /* Author:          */ "on4bcy",
-    /* Version:         */ 0, 1, 0,
+    /* Version:         */ 0, 2, 0,
     /* Max instances    */ -1
 };
 
 ConfigManager config;
 
-// DSP block: VFO baseband (72 kS/s) in, decoded speech (8 kHz) out
-class TetraBlock : public dsp::Processor<dsp::complex_t, dsp::stereo_t> {
+// Modes in menu order; TMO and DMO both run the TETRA decoder
+enum { MODE_TMO, MODE_DMO, MODE_DMR, MODE_YSF, MODE_DSTAR, MODE_COUNT };
+static bool isTetra(int m) { return m == MODE_TMO || m == MODE_DMO; }
+static dv::Mode dvMode(int m) { return m == MODE_DMR ? dv::Mode::DMR : m == MODE_YSF ? dv::Mode::YSF : dv::Mode::DSTAR; }
+static double modeRate(int m) { return isTetra(m) ? tetra::Demod::SAMPLE_RATE : dv::DvDecoder::SAMPLE_RATE; }
+static double modeBandwidth(int m) { return isTetra(m) ? 25000 : 12500; }
+
+// DSP block: VFO baseband in (72 kS/s TETRA, 48 kS/s DMR/YSF/D-STAR), decoded speech (8 kHz) out
+class DecoderBlock : public dsp::Processor<dsp::complex_t, dsp::stereo_t> {
     using base_type = dsp::Processor<dsp::complex_t, dsp::stereo_t>;
 public:
-    TetraBlock(tetra::Decoder* d) : dec(d) {}
+    DecoderBlock(tetra::Decoder* t, dv::DvDecoder* d) : dec(t), dvDec(d) {}
+    void setTetra(bool on) { tetra = on; }   // only while the block is stopped
 
     int run() {
         int count = base_type::_in->read();
         if (count < 0) { return -1; }
         audio.clear();
-        dec->process(reinterpret_cast<const tetra::cf*>(base_type::_in->readBuf), count, audio);
+        if (tetra) { dec->process(reinterpret_cast<const tetra::cf*>(base_type::_in->readBuf), count, audio); }
+        else { dvDec->process(reinterpret_cast<const dv::cf*>(base_type::_in->readBuf), count, audio); }
         base_type::_in->flush();
         int n = (int)std::min<size_t>(audio.size(), STREAM_BUFFER_SIZE);
         if (n) {
@@ -45,12 +57,16 @@ public:
 
 private:
     tetra::Decoder* dec;
+    dv::DvDecoder* dvDec;
+    bool tetra = true;
     std::vector<float> audio;
 };
 
 class TetranosaurusModule : public ModuleManager::Instance {
 public:
-    TetranosaurusModule(std::string name) : name(name), decoder(model), block(&decoder), ui(name, model, decoder) {
+    TetranosaurusModule(std::string name)
+        : name(name), decoder(model), dvDecoder(dvModel), block(&decoder, &dvDecoder), ui(name, model, decoder),
+          dvUi(name, dvModel, dvDecoder, ui.showWindow) {
         config.acquire();
         if (!config.conf.contains(name)) {
             config.conf[name]["dmo"] = false;
@@ -59,19 +75,30 @@ public:
             config.conf[name]["ksg"] = 0;
             config.conf[name]["sck"] = "";
         }
-        ui.dmo = config.conf[name]["dmo"];
-        ui.audioMode = config.conf[name]["audio"];
-        ui.showWindow = config.conf[name]["window"];
-        if (config.conf[name].contains("ksg")) { ui.ksg = config.conf[name]["ksg"]; }
-        if (config.conf[name].contains("sck")) {
-            std::string sck = config.conf[name]["sck"];
+        auto& c = config.conf[name];
+        ui.dmo = c["dmo"];
+        mode = c.contains("mode") ? (int)c["mode"] : (ui.dmo ? MODE_DMO : MODE_TMO);
+        if (mode < 0 || mode >= MODE_COUNT) { mode = MODE_TMO; }
+        ui.audioMode = c["audio"];
+        ui.showWindow = c["window"];
+        if (c.contains("ksg")) { ui.ksg = c["ksg"]; }
+        if (c.contains("sck")) {
+            std::string sck = c["sck"];
             strncpy(ui.sckHex, sck.c_str(), sizeof(ui.sckHex) - 1);
         }
+        if (c.contains("dmrAudio")) { dvUi.dmrAudio = c["dmrAudio"]; }
+        if (c.contains("dvAudio")) { dvUi.dvAudio = c["dvAudio"]; }
+        if (c.contains("refLines")) { dvUi.refLines = c["refLines"]; }
         config.release(true);
+        ui.dmo = mode == MODE_DMO;
         decoder.setDmo(ui.dmo);
         decoder.setAudioMode(ui.audioMode);
+        if (!isTetra(mode)) { dvDecoder.setMode(dvMode(mode)); }
+        dvUi.applyAudio();
+        block.setTetra(isTetra(mode));
 
-        vfo = sigpath::vfoManager.createVFO(name, ImGui::WaterfallVFO::REF_CENTER, 0, 25000, tetra::Demod::SAMPLE_RATE, 25000, 25000, true);
+        vfo = sigpath::vfoManager.createVFO(name, ImGui::WaterfallVFO::REF_CENTER, 0, modeBandwidth(mode), modeRate(mode),
+            modeBandwidth(mode), modeBandwidth(mode), true);
         vfo->setSnapInterval(1);
         block.init(vfo->output);
         resamp.init(&block.out, 8000, audioSampRate);
@@ -110,8 +137,8 @@ public:
 
     void enable() {
         double bw = gui::waterfall.getBandwidth();
-        vfo = sigpath::vfoManager.createVFO(name, ImGui::WaterfallVFO::REF_CENTER, std::clamp<double>(0, -bw / 2.0, bw / 2.0), 25000,
-            tetra::Demod::SAMPLE_RATE, 25000, 25000, true);
+        vfo = sigpath::vfoManager.createVFO(name, ImGui::WaterfallVFO::REF_CENTER, std::clamp<double>(0, -bw / 2.0, bw / 2.0), modeBandwidth(mode),
+            modeRate(mode), modeBandwidth(mode), modeBandwidth(mode), true);
         vfo->setSnapInterval(1);
         block.setInput(vfo->output);
         block.start();
@@ -132,20 +159,60 @@ private:
     static void menuHandler(void* ctx) {
         auto* _this = (TetranosaurusModule*)ctx;
         if (!_this->enabled) { style::beginDisabled(); }
-        if (_this->ui.drawMenu()) { _this->saveConfig(); }
+        bool changed = _this->drawModeSelector();
+        changed |= isTetra(_this->mode) ? _this->ui.drawMenu() : _this->dvUi.drawMenu();
+        if (changed) { _this->saveConfig(); }
         if (!_this->enabled) { style::endDisabled(); }
+    }
+
+    // Mode radio buttons in columns, like SDR++'s own demodulator selector, plus the window toggle
+    bool drawModeSelector() {
+        static const char* names[MODE_COUNT] = { "TMO", "DMO", "DMR", "YSF", "D-STAR" };
+        int sel = mode;
+        ImGui::Columns(3, ("TetranosaurusModes##" + name).c_str(), false);
+        for (int i = 0; i < MODE_COUNT; i++) {
+            if (ImGui::RadioButton((std::string(names[i]) + "##mode_" + name).c_str(), mode == i)) { sel = i; }
+            if (i == MODE_DMO || i == MODE_YSF) { ImGui::NextColumn(); }
+        }
+        ImGui::Columns(1, ("EndTetranosaurusModes##" + name).c_str(), false);
+        bool changed = ImGui::Checkbox(("Monitor window##" + name).c_str(), &ui.showWindow);
+        if (sel != mode) {
+            selectMode(sel);
+            changed = true;
+        }
+        return changed;
+    }
+
+    // Switch decoder; TETRA and the digital-voice modes need different VFO rates and bandwidths
+    void selectMode(int m) {
+        bool retune = isTetra(m) != isTetra(mode);
+        if (enabled) { block.stop(); }
+        mode = m;
+        ui.dmo = mode == MODE_DMO;
+        decoder.setDmo(ui.dmo);
+        if (!isTetra(mode)) {
+            dvDecoder.setMode(dvMode(mode));
+            dvUi.applyAudio();
+        }
+        block.setTetra(isTetra(mode));
+        if (enabled && retune) {
+            vfo->setBandwidthLimits(modeBandwidth(mode), modeBandwidth(mode), true);
+            vfo->setSampleRate(modeRate(mode), modeBandwidth(mode));
+        }
+        if (enabled) { block.start(); }
     }
 
     static void fftRedraw(ImGui::WaterFall::FFTRedrawArgs args, void* ctx) {
         auto* _this = (TetranosaurusModule*)ctx;
         if (!_this->enabled) { return; }
-        if (_this->ui.drawWindow()) { _this->saveConfig(); }
+        if (isTetra(_this->mode) ? _this->ui.drawWindow() : _this->dvUi.drawWindow()) { _this->saveConfig(); }
     }
 
     // Runs before the waterfall handles the mouse: clicks on the monitor window must not tune or drag the waterfall
     static void waterfallInput(ImGui::WaterFall::InputHandlerArgs args, void* ctx) {
         auto* _this = (TetranosaurusModule*)ctx;
-        if (_this->enabled && _this->ui.wantsInput()) { gui::waterfall.inputHandled = true; }
+        bool wants = isTetra(_this->mode) ? _this->ui.wantsInput() : _this->dvUi.wantsInput();
+        if (_this->enabled && wants) { gui::waterfall.inputHandled = true; }
     }
 
     static void sampleRateChangeHandler(float sampleRate, void* ctx) {
@@ -160,20 +227,28 @@ private:
         decoder.setDmo(ui.dmo);
         decoder.setAudioMode(ui.audioMode);
         config.acquire();
+        config.conf[name]["mode"] = mode;
         config.conf[name]["dmo"] = ui.dmo;
         config.conf[name]["audio"] = ui.audioMode;
         config.conf[name]["window"] = ui.showWindow;
         config.conf[name]["ksg"] = ui.ksg;
         config.conf[name]["sck"] = std::string(ui.sckHex);
+        config.conf[name]["dmrAudio"] = dvUi.dmrAudio;
+        config.conf[name]["dvAudio"] = dvUi.dvAudio;
+        config.conf[name]["refLines"] = dvUi.refLines;
         config.release(true);
     }
 
     std::string name;
     bool enabled = true;
+    int mode = MODE_TMO;
     tetra::Model model;
     tetra::Decoder decoder;
-    TetraBlock block;
+    dv::DvModel dvModel;
+    dv::DvDecoder dvDecoder;
+    DecoderBlock block;
     TetraUi ui;
+    DvUi dvUi;
 
     VFOManager::VFO* vfo;
     dsp::multirate::RationalResampler<dsp::stereo_t> resamp;

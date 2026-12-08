@@ -7,7 +7,8 @@ class TetraUi {
 public:
     TetraUi(const std::string& name, tetra::Model& model, tetra::Decoder& decoder);
 
-    // Both return true when a persisted setting changed
+    // Both return true when a persisted setting changed. The TMO/DMO choice and the monitor window
+    // toggle are drawn by the module's mode selector.
     bool drawMenu();
     bool drawWindow();
     // True when mouse or keyboard input belongs to the monitor window, so the waterfall behind it must ignore it

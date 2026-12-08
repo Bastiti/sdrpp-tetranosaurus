@@ -50,6 +50,7 @@ namespace dv {
         // Feed baseband; append recovered dibits (0..3) to out. Carries timing/level state across calls.
         void process(const cf* x, int n, std::vector<uint8_t>& out);
         void reset();
+        float offsetHz() const { return center; }   // carrier offset (discriminator mean), Hz
         std::vector<float> symVals;  // debug: centred symbol-centre values
 
     private:
