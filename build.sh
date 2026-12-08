@@ -32,4 +32,10 @@ if [ "${ENABLE_AMBE:-OFF}" = "ON" ]; then
     scripts/fetch_mbelib.sh
     g++ -O2 -std=c++17 -Ibuild/mbelib-src cli/ambe_decode.cpp build/mbelib-src/libmbe.a -o build/ambe_decode
     echo "built build/ambe_decode (AMBE/AMBE+2/IMBE via mbelib)"
+    g++ -O2 -std=c++17 -Ibuild/mbelib-src cli/dmr_decode.cpp core/fsk4.cpp build/mbelib-src/libmbe.a -o build/dmr_decode
+    echo "built build/dmr_decode (DMR voice: 48 kHz IQ wav -> 8 kHz speech wav)"
+    g++ -O2 -std=c++17 -Ibuild/mbelib-src cli/ysf_decode.cpp core/fsk4.cpp build/mbelib-src/libmbe.a -o build/ysf_decode
+    echo "built build/ysf_decode (YSF V/D1, V/D2, VW full-rate voice)"
+    g++ -O2 -std=c++17 -Ibuild/mbelib-src cli/dstar_decode.cpp core/gmsk.cpp build/mbelib-src/libmbe.a -o build/dstar_decode
+    echo "built build/dstar_decode (D-STAR DV voice, GMSK)"
 fi
