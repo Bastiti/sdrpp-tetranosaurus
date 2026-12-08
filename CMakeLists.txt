@@ -65,6 +65,10 @@ if (ENABLE_AMBE)
         "${MBELIB_DIR}/mbelib.c" "${MBELIB_DIR}/ecc.c" "${MBELIB_DIR}/ambe3600x2400.c"
         "${MBELIB_DIR}/ambe3600x2450.c" "${MBELIB_DIR}/imbe7200x4400.c" "${MBELIB_DIR}/imbe7100x4400.c")
     set_target_properties(tetranosaurus_mbelib PROPERTIES POSITION_INDEPENDENT_CODE ON)
+    if (MSVC)
+        # mbelib uses M_PI, which MSVC's math.h only defines on request
+        target_compile_definitions(tetranosaurus_mbelib PRIVATE _USE_MATH_DEFINES _CRT_SECURE_NO_WARNINGS)
+    endif ()
     target_link_libraries(tetranosaurus PRIVATE tetranosaurus_mbelib)
     # only the codec wrapper includes mbelib (whose own config.h would shadow SDR++'s)
     set_property(SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/core/dvcodec.cpp" APPEND PROPERTY INCLUDE_DIRECTORIES "${MBELIB_DIR}")

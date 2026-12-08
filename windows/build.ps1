@@ -26,12 +26,18 @@
 .PARAMETER EnableEtsiAcelp
     Fetch the ETSI EN 300 395-2 ACELP tables at build time and decode speech (default: $true, needs Python and
     internet). Pass -EnableEtsiAcelp $false for an audio-free DLL that carries no ETSI tables.
+
+.PARAMETER EnableAmbe
+    Also decode DMR, YSF and D-STAR speech (default: $false). Pass -EnableAmbe $true to fetch mbelib, a
+    reverse-engineered third-party vocoder library, at a pinned commit and compile it into the DLL. Without it those
+    modes decode everything except the speech.
 #>
 param(
     [string]$WorkDir = (Join-Path $env:LOCALAPPDATA 'tetranosaurus-build'),
     [string]$OutDir = '',
     [string]$SdrppDir = '',
-    [bool]$EnableEtsiAcelp = $true
+    [bool]$EnableEtsiAcelp = $true,
+    [bool]$EnableAmbe = $false
 )
 
 $ErrorActionPreference = 'Stop'
@@ -149,8 +155,9 @@ if (Test-Path $build) { Remove-Item -Recurse -Force $build }
 # CMAKE_POLICY_VERSION_MINIMUM: SDR++'s bundled libcorrect asks for a CMake version that CMake 4 no longer accepts
 # Disable constexpr std::mutex construction to support the older msvcp140.dll used by some SDR++ builds.
 $acelpOpt = if ($EnableEtsiAcelp) { '-DENABLE_ETSI_ACELP=ON' } else { '-DENABLE_ETSI_ACELP=OFF' }
+$ambeOpt = if ($EnableAmbe) { '-DENABLE_AMBE=ON' } else { '-DENABLE_AMBE=OFF' }
 Run cmake (@('-S', $src, '-B', $build, '-A', 'x64', "-DCMAKE_TOOLCHAIN_FILE=$vcpkg\scripts\buildsystems\vcpkg.cmake",
-             '-DCMAKE_POLICY_VERSION_MINIMUM=3.5', $acelpOpt,
+             '-DCMAKE_POLICY_VERSION_MINIMUM=3.5', $acelpOpt, $ambeOpt,
              '-DCMAKE_CXX_FLAGS=/D_DISABLE_CONSTEXPR_MUTEX_CONSTRUCTOR') + $opts)
 
 Step 'Build tetranosaurus'
@@ -181,6 +188,10 @@ else {
     Copy-Item -Force $dll.FullName (Join-Path $target 'modules')
 }
 
-Set-Content -Path (Join-Path $target 'tetranosaurus_build.txt') -Value "tetranosaurus.dll built against SDR++ commit $sha. Only use it with this SDR++."
+$speech = @()
+if ($EnableEtsiAcelp) { $speech += 'TETRA (ETSI ACELP tables)' }
+if ($EnableAmbe) { $speech += 'DMR/YSF/D-STAR (mbelib)' }
+$speechNote = if ($speech) { "Speech: $($speech -join ', ')." } else { 'Speech: none (audio-free build).' }
+Set-Content -Path (Join-Path $target 'tetranosaurus_build.txt') -Value "tetranosaurus.dll built against SDR++ commit $sha. Only use it with this SDR++. $speechNote"
 Write-Host "`nDone. SDR++ with Tetranosaurus: $target (SDR++ commit $commit)" -ForegroundColor Green
 Write-Host 'Start sdrpp.exe, open Module Manager, pick "tetranosaurus", give it a name (e.g. TETRA) and press "+".'
