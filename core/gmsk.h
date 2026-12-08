@@ -23,6 +23,8 @@ namespace dv {
         // Feed baseband; append recovered bits (1 = positive deviation) to out.
         void process(const cf* x, int n, std::vector<uint8_t>& out);
         void reset();
+        float offsetHz() const { return center; }   // carrier offset, Hz
+        float amplitude() const { return amp; }     // mean |bit centre|, Hz
         std::vector<float> symVals;  // debug: centred bit-centre values
 
     private:

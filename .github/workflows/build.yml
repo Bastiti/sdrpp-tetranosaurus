@@ -15,6 +15,9 @@ jobs:
       # reference. Nothing from this job is uploaded, so no ETSI data leaves CI.
       - name: Unit and end-to-end tests (signals from libtetra's generators)
         run: tests/run_tests.sh
+      # The DMR/YSF/D-STAR command-line decoders, built against mbelib (fetched at a pinned commit; nothing uploaded)
+      - name: Digital-voice decoders (ENABLE_AMBE=ON)
+        run: ENABLE_AMBE=ON ./build.sh
 
   linux-module:
     runs-on: ubuntu-24.04
