@@ -108,6 +108,9 @@ public:
         srChangeHandler.ctx = this;
         srChangeHandler.handler = sampleRateChangeHandler;
         stream.init(&resamp.out, &srChangeHandler, audioSampRate);
+        core::configManager.acquire();
+        newStream = !core::configManager.conf["streams"].contains(name);
+        core::configManager.release();
         sigpath::sinkManager.registerStream(name, &stream);
         stream.start();
 
@@ -133,7 +136,13 @@ public:
         sigpath::sinkManager.unregisterStream(name);
     }
 
-    void postInit() {}
+    // SDR++ sends a stream it has no saved settings for to the "None" sink, so a new instance stays silent
+    // until its sink is changed in the Sinks menu. Default to the audio device instead (the audio sink module
+    // has registered it by post-init). Once a sink, volume or mute is set in the Sinks menu, SDR++ saves it and
+    // that choice is kept.
+    void postInit() {
+        if (newStream) { sigpath::sinkManager.setStreamSink(name, "Audio"); }
+    }
 
     void enable() {
         double bw = gui::waterfall.getBandwidth();
@@ -268,6 +277,7 @@ private:
     EventHandler<ImGui::WaterFall::FFTRedrawArgs> redrawHandler;
     EventHandler<ImGui::WaterFall::InputHandlerArgs> inputHandler;
     double audioSampRate = 48000;
+    bool newStream = false;   // no saved sink settings for this instance's audio stream
 };
 
 MOD_EXPORT void _INIT_() {
