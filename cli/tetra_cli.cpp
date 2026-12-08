@@ -31,6 +31,9 @@ int main(int argc, char** argv) {
     int audioMode = 0;
     const char* speechOut = nullptr;
     const char* trafficOut = nullptr;
+    Ksg ksg = Ksg::Off;
+    const char* keyHex = nullptr;
+    bool forceCrypt = false;
     std::vector<const char*> pos;
     for (int i = 1; i < argc; i++) {
         std::string a = argv[i];
@@ -39,10 +42,13 @@ int main(int argc, char** argv) {
         else if (a == "--audio" && i + 1 < argc) { audioMode = atoi(argv[++i]); }
         else if (a == "--speech-out" && i + 1 < argc) { speechOut = argv[++i]; }
         else if (a == "--traffic-out" && i + 1 < argc) { trafficOut = argv[++i]; }
+        else if (a == "--tea1" && i + 1 < argc) { ksg = Ksg::TEA1; keyHex = argv[++i]; }
+        else if (a == "--tea3" && i + 1 < argc) { ksg = Ksg::TEA3; keyHex = argv[++i]; }
+        else if (a == "--force-crypt") { forceCrypt = true; }
         else { pos.push_back(argv[i]); }
     }
     if (pos.size() < 4) {
-        fprintf(stderr, "usage: %s [--dmo] [--audio N] [--speech-out f.ser] [--quiet] <file> <cu8|cs16|cf32> <sample_rate> <offset_hz> [out.wav]\n", argv[0]);
+        fprintf(stderr, "usage: %s [--dmo] [--audio N] [--speech-out f.ser] [--tea1|--tea3 <sck_hex>] [--force-crypt] [--quiet] <file> <cu8|cs16|cf32> <sample_rate> <offset_hz> [out.wav]\n", argv[0]);
         return 2;
     }
     IqSource src;
@@ -57,6 +63,14 @@ int main(int argc, char** argv) {
     Decoder dec(model);
     dec.setDmo(dmo);
     dec.setAudioMode(audioMode);
+    if (ksg != Ksg::Off) {
+        if (!dec.setCipher(ksg, keyHex)) {
+            fprintf(stderr, "bad %s key: %s (expected 20 hex digits for an 80-bit SCK)\n", ksgName(ksg), keyHex);
+            return 2;
+        }
+        fprintf(stderr, "decrypting with %s, SCK %s%s\n", ksgName(ksg), keyHex, forceCrypt ? " (forced on all traffic)" : "");
+    }
+    dec.setForceCrypt(forceCrypt);
     FILE* ser = speechOut ? fopen(speechOut, "wb") : nullptr;
     int speechTs[5] = { 0 };
     FILE* traf = trafficOut ? fopen(trafficOut, "w") : nullptr;

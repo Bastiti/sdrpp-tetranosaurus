@@ -306,7 +306,7 @@ namespace tetra {
         bool ok = decodeSpeech(full, scr, codec);
         (ok ? m.stats.crcOk[3] : m.stats.crcFail[3])++;
         bool decrypted = false;
-        if (enc && cipher.active() && m.cell.haveSysinfo && m.cell.hasHyperframe) {
+        if ((enc || forceCrypt) && cipher.active() && m.cell.haveSysinfo && m.cell.hasHyperframe) {
             cipher.decryptVoice(codec, time.tn, time.fn, time.mn, m.cell.hyperframe, m.cell.mainCarrier, m.cell.la, m.cell.colourCode);
             decrypted = true;
         }

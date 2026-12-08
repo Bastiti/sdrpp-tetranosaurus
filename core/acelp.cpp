@@ -1,7 +1,30 @@
 // TETRA ACELP speech decoder, EN 300 395-2 clause 5 (decoder) with its normative fixed-point arithmetic.
 #include "acelp.h"
-#include "acelp_tables.h"
 #include <cstring>
+
+#ifdef TETRA_NO_ACELP
+// Audio-free build (-DTETRA_NO_ACELP): the ETSI ACELP tables are not present, so every speech
+// frame decodes to silence. The protocol/control/DMO/TMO decoder is unaffected.
+namespace tetra {
+
+    void AcelpDecoder::reset() {
+        memset(oldExc, 0, sizeof(oldExc));
+        memset(lspOld, 0, sizeof(lspOld));
+        memset(lspNew, 0, sizeof(lspNew));
+        memset(memSyn, 0, sizeof(memSyn));
+        memset(oldParm, 0, sizeof(oldParm));
+        oldT0 = lastEnerPit = lastEnerCod = 0;
+        memset(fGamma3, 0, sizeof(fGamma3));
+        memset(fGamma4, 0, sizeof(fGamma4));
+    }
+
+    void AcelpDecoder::decode(const uint8_t*, bool, int16_t* pcm240) {
+        memset(pcm240, 0, L_FRAME * sizeof(int16_t));
+    }
+
+}
+#else
+#include "acelp_tables.h"
 
 namespace tetra {
 
@@ -466,3 +489,4 @@ namespace tetra {
     }
 
 }
+#endif // TETRA_NO_ACELP

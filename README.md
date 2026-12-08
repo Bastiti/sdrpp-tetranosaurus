@@ -119,13 +119,28 @@ algebraic pulse pattern, with their gains. The decoder rebuilds the excitation, 
 outputs 8 kHz audio. Bad frames are concealed by reusing and fading the last good parameters.
 
 This is an in-house implementation of the decoder defined in ETSI EN 300 395-2, using the standard's
-fixed-point arithmetic so it is bit-exact with the reference; only the codebook tables (standard data) are taken
-from the specification.
+fixed-point arithmetic so it is bit-exact with the reference. The numeric codec tables (LSP codebooks, gain
+quantiser, log/pow and the pitch interpolation filter) are ETSI copyright and are **not** stored in this
+repository: they are downloaded from the official ETSI deliverable at build time (see [Building](#building)).
 
 In **Auto** mode the speech comes from the timeslot that most recently carried good speech and stays there while
 it keeps talking; TS1 to TS4 force a timeslot.
 
 ## Building
+
+### Speech codec tables (ETSI)
+
+The ACELP codec tables are not in this repository. On the first configure/build (`ENABLE_ETSI_ACELP=ON`, the
+default) `scripts/fetch_etsi_tables.py` downloads the official **ETSI EN 300 395-2** reference package, parses the
+exact table values out of its C sources, and writes `build/generated/acelp_tables.h` (regenerated from
+`01.03.01`/`01.03.03`, byte-for-byte what the project was verified against). It needs Python 3 (standard library
+only) and internet access.
+
+- **Offline:** download the deliverable zip yourself and point the build at it with
+  `-DETSI_ACELP_ZIP=<path>` (CMake) or `ETSI_ACELP_ZIP=<path> ./build.sh`.
+- **No audio:** configure with `-DENABLE_ETSI_ACELP=OFF` (CMake) or `ENABLE_ETSI_ACELP=OFF ./build.sh`. Speech then
+  decodes to silence; demodulation, signalling, DMO/TMO and crypto are unaffected. The precompiled plugins from
+  GitHub Actions are built this way, so they contain no ETSI data — build locally for speech.
 
 ### Windows 10/11
 
