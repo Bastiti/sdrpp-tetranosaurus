@@ -28,6 +28,9 @@ namespace tetra {
         // Air interface decryption with a static cipher key (SCK). Returns false if the key is malformed.
         bool setCipher(Ksg ksg, const std::string& keyHex);
         Ksg cipherAlgorithm() const { return cipher.algorithm(); }
+        // Decrypt traffic even when no call setup flagged it encrypted (e.g. a capture started
+        // mid-call). Only use on a network you know is encrypted with the set key.
+        void setForceCrypt(bool on) { forceCrypt = on; }
 
         Demod demod;
         // Optional hook for every decoded TCH/S slot: timeslot, 274 codec-order bits, class-2 CRC result
@@ -46,6 +49,7 @@ namespace tetra {
         int idleSlots = 0;
         Voice voice;
         Cipher cipher;
+        bool forceCrypt = false;
 
         std::vector<soft_t> bits;
         std::vector<soft_t> scratch;
