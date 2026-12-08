@@ -121,13 +121,6 @@ bool TetraUi::drawMenu() {
     bool changed = false;
     float w = ImGui::GetContentRegionAvail().x;
 
-    if (ImGui::RadioButton(("TMO##mode_" + name).c_str(), !dmo)) { dmo = false; changed = true; }
-    ImGui::SameLine();
-    if (ImGui::RadioButton(("DMO##mode_" + name).c_str(), dmo)) { dmo = true; changed = true; }
-    ImGui::SameLine();
-    ImGui::SetCursorPosX(ImGui::GetCursorPosX() + 8);
-    if (ImGui::Checkbox(("Monitor window##" + name).c_str(), &showWindow)) { changed = true; }
-
     {
         std::lock_guard<std::mutex> lck(m.mtx);
         if (!m.locked) {

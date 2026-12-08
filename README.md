@@ -4,10 +4,12 @@
 
 Tetranosaurus is an [SDR++](https://github.com/AlexandreRouma/SDRPlusPlus) module that decodes TETRA radio:
 the trunked network downlink (TMO, a base station talking to radios) and Direct Mode (DMO, radios talking to
-each other without a network). It shows what the network is doing, slot by slot, and plays the speech.
+each other without a network). It shows what the network is doing, slot by slot, and plays the speech. It also
+decodes the amateur digital-voice modes **DMR**, **YSF** (System Fusion) and **D-STAR**.
 
 Everything from the radio samples to the audio is implemented here, from the ETSI standards. The module links nothing
-but SDR++ itself.
+but SDR++ itself. The one exception is optional: speech in DMR, YSF and D-STAR needs mbelib, which you can choose to
+build in (see [Building](#dmr-ysf-and-d-star-speech-mbelib)).
 
 ## What you get
 
@@ -23,12 +25,17 @@ but SDR++ itself.
 - **Audio**: speech from the timeslot you choose (Auto, TS1 to TS4, Off).
 - **Decryption**: TEA1/TEA3 with a static cipher key (SCK) you enter, for a network whose key you hold (e.g. your own).
 - **Signal**: modulation error ratio, frequency offset, per-channel CRC statistics.
+- **DMR, YSF, D-STAR**: who is talking (DMR radio ID and talkgroup from the voice header; YSF callsigns and radio
+  IDs; D-STAR callsigns, repeaters and the 20-character message), an activity ribbon per slot or frame, a symbol scope
+  with the ideal levels and decision thresholds, and the speech (DMR: Auto, Slot 1, Slot 2 or Off).
 
 ## Using it
 
 1. In SDR++ open **Module Manager**, pick `tetranosaurus`, give it a name and press **+**.
-2. In its menu choose **TMO** or **DMO** and put the VFO on the carrier. With an RTL-SDR, tune the centre a little
-   off the carrier so the DC spike stays outside the 25 kHz channel.
+2. In its menu choose the mode (**TMO**, **DMO**, **DMR**, **YSF** or **D-STAR**) and put the VFO on the carrier.
+   The VFO is 25 kHz wide for TETRA and 12.5 kHz for the others; the digital-voice modes tolerate about 2 kHz of
+   mistuning, and the menu shows the measured offset. With an RTL-SDR, tune the centre a little off the carrier so
+   the DC spike stays outside the channel.
 3. Tick **Monitor window** for the full view. In TMO, **Audio from** selects the timeslot you hear.
 
 Clicks on the monitor window stay in the window; the waterfall behind it is not tuned.
@@ -142,6 +149,14 @@ only) and internet access.
   decodes to silence; demodulation, signalling, DMO/TMO and crypto are unaffected. The precompiled plugins from
   GitHub Actions are built this way, so they contain no ETSI data — build locally for speech.
 
+### DMR, YSF and D-STAR speech (mbelib)
+
+These modes use DVSI vocoders (AMBE, AMBE+2, IMBE) that have no open specification. Their speech is decoded by
+[mbelib](https://github.com/szechyjs/mbelib), a reverse-engineered third-party library (ISC licence; read the patent
+notice in its README before enabling it where you live). It is off by default. Configure the module with
+`-DENABLE_AMBE=ON` (or run `ENABLE_AMBE=ON ./build.sh` for the command-line decoders) and it is fetched at a pinned
+commit and compiled in. Without it the modes decode everything except the speech, and the menu says so.
+
 ### Windows 10/11
 
 From a PowerShell prompt in this folder:
@@ -207,3 +222,6 @@ build/tetra_cli [--dmo] [--audio N] [--speech-out f.ser] [--traffic-out f.txt] <
   ETSI EN 300 395-2 reference implementation.
 - The ACELP codebook tables in `core/acelp_tables.h` are data from the ETSI EN 300 395-2 reference implementation.
 - The TEA1/TEA3 tables in `core/crypto_tables.h` are data from the published cipher descriptions (Midnight Blue B.V., 2023).
+- The AMBE frame deinterleave tables in `core/dv_tables.h` are from [DSD](https://github.com/szechyjs/dsd) (ISC); the
+  YSF full-rate voice bit order is from gr-ysf, via [dsd-fme](https://github.com/lwvmobile/dsd-fme). The DMR, YSF and
+  D-STAR decoders were checked bit for bit against DSD and dsd-fme on real captures.
