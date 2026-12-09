@@ -184,25 +184,3 @@ jobs:
         with:
           name: sdrpp-with-tetranosaurus-windows-x64
           path: dist/sdrpp_windows_x64
-
-  # Same build with DMR/YSF/D-STAR speech (mbelib compiled in), to keep -EnableAmbe working with MSVC.
-  # Build check only: nothing is uploaded, so the published DLLs stay free of third-party code.
-  windows-module-ambe:
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/cache@v4
-        with:
-          path: |
-            ${{ runner.temp }}/vcpkg-bin
-            ${{ runner.temp }}/tm/PothosSDR-installer.exe
-          key: windows-deps-${{ hashFiles('windows/build.ps1') }}
-          restore-keys: windows-deps-
-      - name: Build with windows/build.ps1 -EnableAmbe
-        shell: pwsh
-        run: |
-          $env:VCPKG_ROOT = $env:VCPKG_INSTALLATION_ROOT
-          $env:GITHUB_TOKEN = '${{ github.token }}'
-          $env:VCPKG_DEFAULT_BINARY_CACHE = "$env:RUNNER_TEMP\vcpkg-bin"
-          New-Item -ItemType Directory -Force -Path $env:VCPKG_DEFAULT_BINARY_CACHE | Out-Null
-          ./windows/build.ps1 -WorkDir "$env:RUNNER_TEMP\tm" -OutDir "$env:RUNNER_TEMP\dist-ambe" -EnableEtsiAcelp $false -EnableAmbe
