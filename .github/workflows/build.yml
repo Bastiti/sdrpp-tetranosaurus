@@ -59,6 +59,99 @@ jobs:
           name: tetranosaurus-linux-x64-sdrpp-${{ env.SDRPP_COMMIT }}
           path: out/
 
+  macos-module:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: macos-15, arch: arm64, asset: sdrpp_macos_arm.zip }
+          - { runner: macos-15-intel, arch: x64, asset: sdrpp_macos_intel.zip }
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch the nightly SDR++.app
+        run: |
+          curl -fsSL -o nightly.zip "https://github.com/AlexandreRouma/SDRPlusPlus/releases/download/nightly/${{ matrix.asset }}"
+          unzip -q nightly.zip -d nightly
+          APP=$(find nightly -maxdepth 2 -name '*.app' | head -1)
+          echo "APP=$PWD/$APP" >> "$GITHUB_ENV"
+          # the libvolk.X.Y.dylib the app ships, so the plugin is built against the same volk release
+          VOLK=$(ls "$APP/Contents/Frameworks" | sed -nE 's/^libvolk\.([0-9]+\.[0-9]+)\.dylib$/\1/p' | head -1)
+          echo "SDR++.app ships volk $VOLK"; test -n "$VOLK"
+          echo "VOLK_TAG=v$VOLK.0" >> "$GITHUB_ENV"
+      # Same dependencies as SDR++'s own macOS build; volk from source like upstream, at the app's version
+      - name: SDR++ core dependencies
+        run: |
+          brew install pkg-config fftw glfw zstd
+          pip3 install mako --break-system-packages
+          git clone -q --recursive --depth 1 --branch "$VOLK_TAG" https://github.com/gnuradio/volk
+          cmake -S volk -B volk/build -DCMAKE_OSX_DEPLOYMENT_TARGET=10.15 -DCMAKE_BUILD_TYPE=Release > /dev/null
+          cmake --build volk/build -j"$(sysctl -n hw.ncpu)" > /dev/null && sudo cmake --install volk/build > /dev/null
+      - name: Build tetranosaurus against the SDR++ commit of the current nightly
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ASSET: ${{ matrix.asset }}
+        run: |
+          SHA=$(python3 - <<'PY'
+          import json, os, urllib.request
+          api = 'https://api.github.com/repos/AlexandreRouma/SDRPlusPlus'
+          hdr = {'Authorization': 'Bearer ' + os.environ['GH_TOKEN'], 'User-Agent': 'tetranosaurus-ci'}
+          get = lambda u: json.load(urllib.request.urlopen(urllib.request.Request(u, headers=hdr)))
+          t = [a['updated_at'] for a in get(api + '/releases/tags/nightly')['assets'] if a['name'] == os.environ['ASSET']][0]
+          runs = get(api + '/actions/workflows/build_all.yml/runs?branch=master&status=success&per_page=50')['workflow_runs']
+          print(max((r for r in runs if r['created_at'] <= t), key=lambda r: r['created_at'])['head_sha'])
+          PY
+          )
+          echo "SDR++ commit $SHA"
+          git init -q sdrpp && git -C sdrpp fetch -q --depth 1 https://github.com/AlexandreRouma/SDRPlusPlus "$SHA" && git -C sdrpp checkout -q FETCH_HEAD
+          mkdir -p sdrpp/decoder_modules/tetranosaurus
+          cp -r core module CMakeLists.txt sdrpp/decoder_modules/tetranosaurus/
+          printf '\nadd_subdirectory("decoder_modules/tetranosaurus")\n' >> sdrpp/CMakeLists.txt
+          OPTS=$(grep -oE 'option\(OPT_BUILD_[A-Z0-9_]+' sdrpp/CMakeLists.txt | sed 's/option(/-D/; s/$/=OFF/' | sort -u)
+          # Public artifact: ENABLE_ETSI_ACELP=OFF, as for Linux and Windows
+          cmake -S sdrpp -B sdrpp/build -DCMAKE_BUILD_TYPE=Release -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
+                -DCMAKE_OSX_DEPLOYMENT_TARGET=10.15 -DENABLE_ETSI_ACELP=OFF $OPTS
+          cmake --build sdrpp/build --target tetranosaurus -j"$(sysctl -n hw.ncpu)"
+          echo "SDRPP_COMMIT=${SHA:0:7}" >> "$GITHUB_ENV"
+      # Rewrite the plugin's library references to @rpath/<lib> -> Contents/Frameworks with SDR++'s own
+      # bundling helper, exactly as make_macos_bundle.sh does for the bundled modules, then ad-hoc sign it.
+      - name: Relink for SDR++.app
+        run: |
+          bash -c 'cd sdrpp && source macos/bundle_utils.sh && bundle_create_struct ../stage.app &&
+                   bundle_install_binary ../stage.app ../stage.app/Contents/Plugins build/decoder_modules/tetranosaurus/tetranosaurus.dylib'
+          codesign --force -s - stage.app/Contents/Plugins/tetranosaurus.dylib
+          otool -L stage.app/Contents/Plugins/tetranosaurus.dylib
+          mkdir -p out && cp stage.app/Contents/Plugins/tetranosaurus.dylib LICENSE THIRD_PARTY_NOTICES.md out/
+      # Load the plugin into the official nightly SDR++.app's libsdrpp_core: catches unresolved symbols
+      # and library names that do not match what the release ships.
+      - name: Load test against the nightly SDR++.app
+        run: |
+          cp out/tetranosaurus.dylib "$APP/Contents/Plugins/"
+          cat > loadtest.c <<'C'
+          #include <dlfcn.h>
+          #include <stdio.h>
+          int main(int argc, char** argv) {
+              for (int i = 1; i < argc; i++) {
+                  if (!dlopen(argv[i], RTLD_NOW | RTLD_GLOBAL)) { fprintf(stderr, "%s\n", dlerror()); return 1; }
+                  printf("loaded %s\n", argv[i]);
+              }
+              return 0;
+          }
+          C
+          cc loadtest.c -o loadtest
+          ./loadtest "$APP/Contents/Frameworks/libsdrpp_core.dylib" "$APP/Contents/Plugins/tetranosaurus.dylib"
+      # The out-of-tree build from the README (Linux / macOS section) against the core built above
+      - name: Standalone build (README instructions)
+        run: |
+          cmake -B build-mod -DCMAKE_BUILD_TYPE=Release -DENABLE_ETSI_ACELP=OFF -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
+                -DSDRPP_MODULE_CMAKE="$PWD/sdrpp/build/sdrpp_module.cmake" -DSDRPP_CORE_ROOT="$PWD/sdrpp/core" \
+                -DSDRPP_LIB_DIR="$PWD/sdrpp/build/core"
+          cmake --build build-mod -j"$(sysctl -n hw.ncpu)"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tetranosaurus-macos-${{ matrix.arch }}-sdrpp-${{ env.SDRPP_COMMIT }}
+          path: out/
+
   windows-module:
     runs-on: windows-latest
     steps:
