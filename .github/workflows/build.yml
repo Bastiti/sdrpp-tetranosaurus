@@ -52,10 +52,12 @@ jobs:
           cmake -S sdrpp -B sdrpp/build -DCMAKE_BUILD_TYPE=Release -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DENABLE_ETSI_ACELP=OFF $OPTS
           cmake --build sdrpp/build --target tetranosaurus -j"$(nproc)"
           echo "SDRPP_COMMIT=${SHA:0:7}" >> "$GITHUB_ENV"
+          # the module ships with its licence and third-party notices
+          mkdir -p out && cp sdrpp/build/decoder_modules/tetranosaurus/tetranosaurus.so LICENSE THIRD_PARTY_NOTICES.md out/
       - uses: actions/upload-artifact@v4
         with:
           name: tetranosaurus-linux-x64-sdrpp-${{ env.SDRPP_COMMIT }}
-          path: sdrpp/build/decoder_modules/tetranosaurus/tetranosaurus.so
+          path: out/
 
   windows-module:
     runs-on: windows-latest
@@ -78,10 +80,13 @@ jobs:
           New-Item -ItemType Directory -Force -Path $env:VCPKG_DEFAULT_BINARY_CACHE | Out-Null
           # Public artifact: -EnableEtsiAcelp $false so the uploaded .dll carries no ETSI tables.
           ./windows/build.ps1 -WorkDir "$env:RUNNER_TEMP\tm" -OutDir "$env:GITHUB_WORKSPACE\dist" -EnableEtsiAcelp $false
+          # the DLL on its own ships with its licence and third-party notices
+          New-Item -ItemType Directory -Force -Path dist/dll | Out-Null
+          Copy-Item dist/sdrpp_windows_x64/modules/tetranosaurus.dll, LICENSE, THIRD_PARTY_NOTICES.md dist/dll/
       - uses: actions/upload-artifact@v4
         with:
           name: tetranosaurus-windows-x64
-          path: dist/sdrpp_windows_x64/modules/tetranosaurus.dll
+          path: dist/dll/
       - uses: actions/upload-artifact@v4
         with:
           name: sdrpp-with-tetranosaurus-windows-x64

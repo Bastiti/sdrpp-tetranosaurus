@@ -192,7 +192,9 @@ else {
 $speech = @()
 if ($EnableEtsiAcelp) { $speech += 'TETRA (ETSI ACELP tables)' }
 if ($EnableAmbe) { $speech += 'DMR/YSF/D-STAR (mbelib)' }
-$speechNote = if ($speech) { "Speech: $($speech -join ', ')." } else { 'Speech: none (audio-free build).' }
+$speechNote = if ($speech) { "Speech: $($speech -join ', '). Contains third-party material (see THIRD_PARTY_NOTICES.md): for your own use, do not redistribute." } else { 'Speech: none (audio-free build).' }
+Copy-Item -Force (Join-Path $Repo 'LICENSE') (Join-Path $target 'tetranosaurus_LICENSE.txt')
+Copy-Item -Force (Join-Path $Repo 'THIRD_PARTY_NOTICES.md') (Join-Path $target 'tetranosaurus_THIRD_PARTY_NOTICES.md')
 Set-Content -Path (Join-Path $target 'tetranosaurus_build.txt') -Value "tetranosaurus.dll built against SDR++ commit $sha. Only use it with this SDR++. $speechNote"
 Write-Host "`nDone. SDR++ with Tetranosaurus: $target (SDR++ commit $commit)" -ForegroundColor Green
 Write-Host 'Start sdrpp.exe, open Module Manager, pick "tetranosaurus", give it a name (e.g. TETRA) and press "+".'

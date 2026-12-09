@@ -97,8 +97,8 @@ DLL built for another version crashes SDR++ as soon as the module is added. Use 
 folder (`tetranosaurus_build.txt` names the SDR++ commit and the speech codecs that are in), not an older install.
 
 Without a local toolchain: every push builds everything on GitHub Actions; download
-`sdrpp-with-tetranosaurus-windows-x64` from the run's artifacts. Those builds have **no speech** in any mode (no ETSI
-tables, no mbelib), so the downloadable files carry no third-party data or code.
+`sdrpp-with-tetranosaurus-windows-x64` from the run's artifacts. Those builds have **no speech** in any mode: they carry
+neither the ETSI codec tables nor mbelib, and come with `LICENSE` and `THIRD_PARTY_NOTICES.md`.
 
 ### Linux / macOS
 
@@ -356,13 +356,28 @@ frame for frame, and the IDs and callsigns matched too. `DV_PARAMS=<file>` (and 
 - D-STAR: the radio header at the start of a transmission is not decoded; the same information comes from the slow
   data, a fraction of a second later. D-PRS position data is not decoded.
 
-## Credits
+## Licence and legal use
 
-- The speech channel coding tables in `core/speech_tables.h` (bit classes, puncturing, CRC sets) are data from the
-  ETSI EN 300 395-2 reference implementation.
-- The ACELP codebook tables in `core/acelp_tables.h` are data from the ETSI EN 300 395-2 reference implementation.
-- The TEA1/TEA3 tables in `core/crypto_tables.h` are data from the published cipher descriptions (Midnight Blue B.V., 2023).
+Tetranosaurus is free software under the **GNU General Public License, version 3 or later** (`LICENSE`). It is an
+SDR++ module and links against SDR++'s core, which is GPL-3.0.
+
+**Third-party material** is listed in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md), with the notices its licences
+require:
+
 - The AMBE frame deinterleave tables in `core/dv_tables.h` are from [DSD](https://github.com/szechyjs/dsd) (ISC); the
-  YSF full-rate voice bit order is from gr-ysf, via [dsd-fme](https://github.com/lwvmobile/dsd-fme).
-- DMR, YSF and D-STAR speech, when enabled, is decoded by [mbelib](https://github.com/szechyjs/mbelib) (ISC), fetched at
-  build time and not stored in this repository.
+  YSF full-rate voice bit order is from gr-ysf (GPL-3.0), via [dsd-fme](https://github.com/lwvmobile/dsd-fme).
+- The speech channel coding tables in `core/speech_tables.h` are an extract of the ETSI EN 300 395-2 reference package
+  (© ETSI), as needed to implement that standard.
+- The TEA1/TEA3 tables in `core/crypto_tables.h` are the keystream generator constants published by Midnight Blue
+  B.V. (2023); ETSI has since released the TETRA algorithm primitives into the public domain.
+- The ACELP codec tables (TETRA speech) and mbelib (DMR, YSF and D-STAR speech) are not in this repository. They are
+  fetched when you build with them.
+
+**Sharing builds.** The downloads built by GitHub Actions contain no ETSI codec tables and no mbelib, and can be shared
+under the GPL. A build you make yourself with TETRA speech (the default) or with `-EnableAmbe` / `-DENABLE_AMBE=ON`
+contains ETSI data and/or mbelib: keep it for your own use and do not redistribute it. mbelib's code is ISC-licensed,
+but its vocoders may still be covered by patents in some countries (see the notices file).
+
+**Use.** Tetranosaurus is made for radio amateurs: amateur traffic, networks you run or are authorised to monitor, and
+research and teaching. Receiving, recording or decrypting communications that are not intended for you is an offence in
+many countries. Decryption only works with a key you enter yourself; the module does not recover keys.
