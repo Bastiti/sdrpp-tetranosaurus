@@ -100,7 +100,7 @@ Without a local toolchain: every push builds everything on GitHub Actions; downl
 `sdrpp-with-tetranosaurus-windows-x64` from the run's artifacts. Those builds have **no speech** in any mode (no ETSI
 tables, no mbelib), so the downloadable files carry no third-party data or code.
 
-### Linux
+### Linux / macOS
 
 Build SDR++ from source, then build the module against it:
 
@@ -108,7 +108,18 @@ Build SDR++ from source, then build the module against it:
 cmake -B build-mod -DCMAKE_BUILD_TYPE=Release -DENABLE_AMBE=ON \
       -DSDRPP_MODULE_CMAKE=<sdrpp build>/sdrpp_module.cmake -DSDRPP_CORE_ROOT=<sdrpp source>/core
 cmake --build build-mod
+```
+
+Copy the resulting `tetranosaurus.so` (Linux) or `tetranosaurus.dylib` (macOS) into SDR++'s plugin folder:
+
+```sh
 cp build-mod/tetranosaurus.so <sdrpp prefix>/lib/sdrpp/plugins/
+```
+
+or
+
+```sh
+cp build-mod/tetranosaurus.dylib /Applications/SDR++/Contents/Resources/Plugins/
 ```
 
 Leave out `-DENABLE_AMBE=ON` for a build without DMR/YSF/D-STAR speech; add `-DENABLE_ETSI_ACELP=OFF` for one
