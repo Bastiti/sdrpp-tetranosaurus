@@ -106,9 +106,13 @@ Build SDR++ from source, then build the module against it:
 
 ```sh
 cmake -B build-mod -DCMAKE_BUILD_TYPE=Release -DENABLE_AMBE=ON \
-      -DSDRPP_MODULE_CMAKE=<sdrpp build>/sdrpp_module.cmake -DSDRPP_CORE_ROOT=<sdrpp source>/core
+      -DSDRPP_MODULE_CMAKE=<sdrpp build>/sdrpp_module.cmake -DSDRPP_CORE_ROOT=<sdrpp source>/core \
+      -DSDRPP_LIB_DIR=<sdrpp build>
 cmake --build build-mod
 ```
+
+`SDRPP_LIB_DIR` points at the SDR++ build output (the folder containing `libsdrpp_core`); it is
+only needed for a standalone build — an in-tree build gets the core target from SDR++ itself.
 
 Copy the resulting `tetranosaurus.so` (Linux) or `tetranosaurus.dylib` (macOS) into SDR++'s plugin folder:
 
