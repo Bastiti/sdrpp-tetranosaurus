@@ -10,6 +10,9 @@ project(tetranosaurus)
 # everything else (demod, signalling, DMO/TMO, crypto) is unaffected.
 option(ENABLE_ETSI_ACELP "Fetch the ETSI EN 300 395-2 ACELP tables at build time and decode speech" ON)
 set(ETSI_ACELP_ZIP "" CACHE FILEPATH "Optional local ETSI EN 300 395-2 .zip, used instead of downloading")
+# Directory containing libsdrpp_core (the SDR++ build output). Needed only for standalone
+# (out-of-tree) builds; in-tree builds get it from the sdrpp_core target.
+set(SDRPP_LIB_DIR "" CACHE PATH "Directory containing libsdrpp_core, for standalone builds")
 
 file(GLOB SRC "${CMAKE_CURRENT_SOURCE_DIR}/module/*.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/core/*.cpp")
 
@@ -19,6 +22,42 @@ endif ()
 include(${SDRPP_MODULE_CMAKE})
 
 target_include_directories(tetranosaurus PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/core/")
+# sdrpp_module.cmake adds ${SDRPP_CORE_ROOT}/src/ for the SDR++ headers; imgui.h lives in
+# the imgui/ subdirectory of that, which the sdrpp_core target exports as PUBLIC in-tree but
+# a standalone build does not get. Cover both SDRPP_CORE_ROOT conventions (with and without
+# the trailing core/src/ that the in-tree build uses).
+target_include_directories(tetranosaurus PRIVATE "${SDRPP_CORE_ROOT}/src/imgui/" "${SDRPP_CORE_ROOT}/imgui/")
+
+# A standalone build does not inherit the sdrpp_core target's PUBLIC include directories and
+# linked dependencies, so the SDR++ headers the module includes transitively need their
+# external include paths added here — the same set SDR++ core itself uses on Linux/macOS.
+find_package(PkgConfig QUIET)
+if (PkgConfig_FOUND)
+    pkg_check_modules(SDRPP_DEPS QUIET fftw3f volk glfw3 libzstd libcorrect)
+    target_include_directories(tetranosaurus PRIVATE ${SDRPP_DEPS_INCLUDE_DIRS})
+endif ()
+# Fall back to common Homebrew/system locations for anything pkg-config did not find
+foreach (_hdr fftw3.h volk/volk.h)
+    if (NOT SDRPP_DEPS_FOUND)
+        find_path(_SDRPP_HDR_DIR ${_hdr} PATHS /opt/homebrew/include /usr/local/include)
+        if (_SDRPP_HDR_DIR)
+            target_include_directories(tetranosaurus PRIVATE ${_SDRPP_HDR_DIR})
+        endif ()
+    endif ()
+endforeach ()
+# SDR++ backend and bundled-header directories that the core headers reference
+foreach (_d "backends/glfw" "backends/glfw/imgui" "libcorrect/include" "std_replacement")
+    if (EXISTS "${SDRPP_CORE_ROOT}/${_d}")
+        target_include_directories(tetranosaurus PRIVATE "${SDRPP_CORE_ROOT}/${_d}")
+    elseif (EXISTS "${SDRPP_CORE_ROOT}/src/${_d}")
+        target_include_directories(tetranosaurus PRIVATE "${SDRPP_CORE_ROOT}/src/${_d}")
+    endif ()
+endforeach ()
+
+# Standalone builds link against the prebuilt libsdrpp_core instead of the in-tree target
+if (SDRPP_LIB_DIR)
+    target_link_directories(tetranosaurus PRIVATE "${SDRPP_LIB_DIR}")
+endif ()
 
 if (ENABLE_ETSI_ACELP)
     find_program(ETSI_PYTHON NAMES python3 python)
@@ -78,6 +117,10 @@ endif ()
 if (MSVC)
     # _DISABLE_CONSTEXPR_MUTEX_CONSTRUCTOR: VS 2022 17.10+ builds crash on std::mutex when an older msvcp140.dll is loaded
     target_compile_definitions(tetranosaurus PRIVATE NOMINMAX _USE_MATH_DEFINES _CRT_SECURE_NO_WARNINGS _DISABLE_CONSTEXPR_MUTEX_CONSTRUCTOR)
+elseif (APPLE)
+    # The plugin is loaded into the SDR++ process; its symbols come from libsdrpp_core at
+    # load time, so undefined symbols must be allowed at link time.
+    target_link_options(tetranosaurus PRIVATE -Wl,-undefined,dynamic_lookup)
 else ()
     # Bind our own symbols internally so other modules cannot interpose them
     target_link_options(tetranosaurus PRIVATE -Wl,-Bsymbolic)
