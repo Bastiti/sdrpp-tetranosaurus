@@ -119,7 +119,7 @@ cp build-mod/tetranosaurus.so <sdrpp prefix>/lib/sdrpp/plugins/
 or
 
 ```sh
-cp build-mod/tetranosaurus.dylib /Applications/SDR++/Contents/Resources/Plugins/
+cp build-mod/tetranosaurus.dylib /Applications/SDR++.app/Contents/Plugins/
 ```
 
 Leave out `-DENABLE_AMBE=ON` for a build without DMR/YSF/D-STAR speech; add `-DENABLE_ETSI_ACELP=OFF` for one
