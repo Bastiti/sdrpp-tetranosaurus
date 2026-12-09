@@ -28,20 +28,31 @@ target_include_directories(tetranosaurus PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/co
 # the trailing core/src/ that the in-tree build uses).
 target_include_directories(tetranosaurus PRIVATE "${SDRPP_CORE_ROOT}/src/imgui/" "${SDRPP_CORE_ROOT}/imgui/")
 
-# The SDR++ GUI headers pull in fftw3.h; in-tree the sdrpp_core target provides it via
-# FFTW3::fftw3f, but a standalone build needs the path explicitly.
+# A standalone build does not inherit the sdrpp_core target's PUBLIC include directories and
+# linked dependencies, so the SDR++ headers the module includes transitively need their
+# external include paths added here — the same set SDR++ core itself uses on Linux/macOS.
 find_package(PkgConfig QUIET)
 if (PkgConfig_FOUND)
-    pkg_check_modules(FFTW3 QUIET fftw3f)
+    pkg_check_modules(SDRPP_DEPS QUIET fftw3f volk glfw3 libzstd libcorrect)
+    target_include_directories(tetranosaurus PRIVATE ${SDRPP_DEPS_INCLUDE_DIRS})
 endif ()
-if (FFTW3_FOUND)
-    target_include_directories(tetranosaurus PRIVATE ${FFTW3_INCLUDE_DIRS})
-else ()
-    find_path(FFTW3_INCLUDE_DIR fftw3.h PATHS /opt/homebrew/include /usr/local/include)
-    if (FFTW3_INCLUDE_DIR)
-        target_include_directories(tetranosaurus PRIVATE ${FFTW3_INCLUDE_DIR})
+# Fall back to common Homebrew/system locations for anything pkg-config did not find
+foreach (_hdr fftw3.h volk/volk.h)
+    if (NOT SDRPP_DEPS_FOUND)
+        find_path(_SDRPP_HDR_DIR ${_hdr} PATHS /opt/homebrew/include /usr/local/include)
+        if (_SDRPP_HDR_DIR)
+            target_include_directories(tetranosaurus PRIVATE ${_SDRPP_HDR_DIR})
+        endif ()
     endif ()
-endif ()
+endforeach ()
+# SDR++ backend and bundled-header directories that the core headers reference
+foreach (_d "backends/glfw" "backends/glfw/imgui" "libcorrect/include" "std_replacement")
+    if (EXISTS "${SDRPP_CORE_ROOT}/${_d}")
+        target_include_directories(tetranosaurus PRIVATE "${SDRPP_CORE_ROOT}/${_d}")
+    elseif (EXISTS "${SDRPP_CORE_ROOT}/src/${_d}")
+        target_include_directories(tetranosaurus PRIVATE "${SDRPP_CORE_ROOT}/src/${_d}")
+    endif ()
+endforeach ()
 
 # Standalone builds link against the prebuilt libsdrpp_core instead of the in-tree target
 if (SDRPP_LIB_DIR)
